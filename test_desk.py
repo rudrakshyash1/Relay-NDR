@@ -1,0 +1,127 @@
+import os
+import unittest
+from datetime import date
+from unittest.mock import Mock, patch
+
+os.environ.update(DATABASE=":memory:", ENABLE_EVAL="1", TMS_API_KEY="", DEMO="0")
+import app
+import intent
+import tms
+
+
+class Workflow(unittest.TestCase):
+    def setUp(self):
+        app.db.execute("delete from chats")
+        self.cid = app.start(
+            dict(
+                awb="A",
+                brand="Test",
+                ndr_id="N",
+                reason_code="ADDRESS_ISSUE",
+                customer={},
+                address={"city": "Delhi"},
+            ),
+            "test",
+        )["id"]
+        self.clock = patch("agent.today", return_value=date(2026, 12, 21))
+        self.clock.start()
+        self.addCleanup(self.clock.stop)
+
+    def send(self, s):
+        return app.deliver(self.cid, s)
+
+    def test_lost_response(self):
+        requests = []
+
+        def transport(args, **kw):
+            requests.append(kw["input"])
+            return Mock(returncode=28 if len(requests) == 1 else 0, stdout="{}\n200:")
+
+        with patch("subprocess.run", transport), patch("time.sleep"):
+            self.send("kal shaam")
+            self.assertFalse(requests)
+            self.send("haan")
+            self.assertEqual(self.send("yes"), [])
+        self.assertEqual(len(requests), 2)
+        self.assertIn("Idempotency-Key", requests[0])
+        self.assertEqual(requests[0], requests[1])
+
+    def test_stop_failure(self):
+        with patch("tms.request", side_effect=tms.Unavailable):
+            self.assertEqual(self.send("STOP"), [])
+        with patch("tms.request") as req:
+            app.tick()
+            self.assertEqual(self.send("hello"), [])
+            self.assertEqual(req.call_count, 1)
+            self.assertTrue(req.call_args.args[1].endswith("/opt-out"))
+
+    def test_idle(self):
+        with patch.object(app, "INTERVAL", 0):
+            for _ in range(4):
+                app.tick()
+        c = app.load(self.cid)
+        self.assertEqual(c["state"], "Human")
+        self.assertEqual(sum(e["role"] == "Agent" for e in c["events"]), 2)
+
+    def test_pincode(self):
+        with patch(
+            "tms.request",
+            side_effect=[dict(serviceable=False), dict(serviceable=True), {}],
+        ) as m:
+            self.send("Flat 3, Street A, near Library, 999999")
+            self.assertNotIn("pending", app.load(self.cid))
+            self.send("110001")
+            self.send("yes")
+            self.assertEqual(
+                m.call_args.args[2],
+                dict(
+                    line1="Flat 3, Street A",
+                    landmark="Library",
+                    pincode="110001",
+                    city="Delhi",
+                ),
+            )
+
+    def test_sunday_and_range(self):
+        for s in ["sunday morning", "2026-12-25 afternoon", "2026-12-20 evening"]:
+            self.send(s)
+            self.assertNotIn("pending", app.load(self.cid))
+
+    def test_paging(self):
+        with patch(
+            "tms.request",
+            side_effect=[dict(data=[1], next_page=2), dict(data=[2], next_page=None)],
+        ):
+            self.assertEqual(list(tms.events("test")), [1, 2])
+
+    def test_backoff(self):
+        with (
+            patch(
+                "subprocess.run",
+                side_effect=[
+                    Mock(returncode=0, stdout="\n429:9"),
+                    Mock(returncode=0, stdout="\n500:"),
+                    Mock(returncode=0, stdout="{}\n200:"),
+                ],
+            ),
+            patch("time.sleep") as sleep,
+        ):
+            tms.request("test", "ndr")
+            self.assertEqual(sleep.call_args_list[0].args[0], 9)
+            self.assertEqual(sleep.call_count, 2)
+
+    def test_classifier(self):
+        self.assertEqual(intent.predict("can i use my card please"), "pay")
+        self.assertIsNone(intent.predict("Hi there!"))
+
+    def test_negative(self):
+        self.send("please cancel")
+        self.send("no")
+        self.assertFalse(app.load(self.cid).get("pending"))
+
+    def test_human(self):
+        with patch.object(app, "KEY", "test"):
+            app.operate(self.cid, "take", app.Message(text="take"))
+            self.assertFalse(self.send("tomorrow morning"))
+            with self.assertRaises(app.HTTPException):
+                app.operate(self.cid, "reply", app.Message(text="Free delivery"))

@@ -1,0 +1,83 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Relay · Delivery recovery</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#162f37;font:14px/1.5 system-ui,sans-serif}header,.bar,form{display:flex;align-items:center;gap:12px}header{padding:15px 5%;background:#10333a;color:white}header strong{font-size:21px;letter-spacing:-1px}header i{font-style:normal;background:#9dedbe;color:#10333a;padding:0 9px;border-radius:9px;font-size:24px}header span{margin-left:auto;color:#a4eac7}main{width:90%;max-width:1380px;margin:25px auto}h1{font-size:26px;letter-spacing:-1px}section,article,aside{border:1px solid #dfe6e7;background:white;border-radius:15px;overflow:hidden}section{display:grid;grid-template-columns:repeat(5,1fr);margin-bottom:20px}section div{padding:15px 22px;border-right:1px solid #edf1f2;color:#587178}section b{display:block;font-size:26px;color:#15383d}section div:nth-child(3) b{color:#008764}#grid{display:grid;grid-template-columns:36% 1fr;gap:18px}input,select,button,a{font:inherit;border:1px solid #d7e0e2;background:white;border-radius:9px;padding:10px;color:inherit;min-width:0}input{flex:1}button,a{cursor:pointer;font-weight:600;text-decoration:none}button:hover,a:hover{border-color:#159574}.primary{background:#08785f;color:white}button:disabled{opacity:.5;cursor:auto}.bar,form{padding:16px;flex-wrap:wrap}.bar b{margin-right:auto}.row{width:100%;border:0;border-top:1px solid #edf1f1;text-align:left;padding:17px;border-radius:0}.selected{background:#e4f6ef;box-shadow:inset 4px 0 #138765}.row small,small{display:block;font-weight:400;color:#577079;margin-top:5px}.tag{float:right;border-radius:20px;background:#f1f4f6;color:#405b65;padding:3px 10px;font-size:12px}.Human{background:#fff0cd;color:#864800}.Resolved{background:#ccf5de;color:#12643d}#list{height:53vh;overflow:auto}#thread{height:47vh;overflow:auto;background:#eff5f2;padding:18px;display:flex;flex-direction:column;gap:14px}.bubble{padding:12px 16px;background:white;border-radius:2px 14px 14px 14px;align-self:start;max-width:80%;overflow-wrap:anywhere;box-shadow:0 1px 2px #1322}.mine{background:#c6efd9;align-self:end;border-radius:14px 2px 14px 14px}.Event{text-align:center;color:#55736b;font-size:12px}.customer main{max-width:550px}.customer #thread{height:65vh}#login{max-width:420px;margin:15vh auto;background:white;border-radius:16px}#error{color:#a13315} [hidden]{display:none!important}
+@media(max-width:800px){#grid{grid-template-columns:1fr}section{grid-template-columns:repeat(2,1fr)}section div{padding:10px}#list{height:22vh}main{margin:12px auto;width:95%}.bar{gap:6px;padding:10px}header{font-size:12px}#thread{height:42vh}}
+</style>
+<header><i>↗</i><strong>Relay</strong> / Delivery recovery <span id="mode"></span></header>
+<main>
+<form id="login" hidden><b>Operations desk</b><input type="password" required placeholder="Ops token" id="token"><button class="primary">Sign in</button></form>
+<div id="error" role="alert"></div>
+<div id="dashboard" hidden><h1>Recovery desk</h1><section id="stats"></section></div>
+<div id="grid">
+<aside hidden id="queue"><div class="bar"><input placeholder="Search AWB, brand or reason" id="search"><select id="filter"><option value="">All states</option><option>Open</option><option>Human</option><option>Resolved</option><option>Stopped</option><option>Closed</option></select></div><div id="list"></div></aside>
+<article id="panel" hidden><div class="bar"><b id="title"></b><a target="_blank" rel="noreferrer" id="link">Customer chat ↗</a><button id="take"></button></div>
+<div id="thread"></div><form id="compose"><input required maxlength="1200" id="msg" autocomplete="off"><button id="send" class="primary">Send ↑</button></form></article>
+</div></main>
+<script>
+const $=id=>document.getElementById(id), customer=location.pathname==='/chat'
+let cid=location.hash.slice(1),data=[],state='',last='',busy=false
+const node=(tag,text,cls='')=>{let n=document.createElement(tag);n.textContent=text;n.className=cls;return n}
+async function api(path,body){
+ const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Ops-Token':customer?'':sessionStorage.ops||''},body:body?JSON.stringify({text:body}):undefined,cache:'no-store'})
+ if(!r.ok){if(r.status===401){sessionStorage.removeItem('ops');$('login').hidden=false}throw Error((await r.json()).detail||'Request failed')}
+ return r.json()
+}
+function draw(){
+ const items=data.filter(x=>(!$('filter').value||x.state===$('filter').value)&&[x.awb,x.brand,x.reason.replaceAll('_',' ')].join(' ').toLowerCase().includes($('search').value.toLowerCase()))
+ $('list').replaceChildren(...items.map(x=>{
+ let row=node('button',x.brand+' · '+x.awb,'row '+(cid===x.id?'selected':''))
+ row.prepend(node('span',x.state,'tag '+x.state))
+ row.append(node('small',x.reason.replaceAll('_',' ').toLowerCase()+' · '+x.lang.toUpperCase()))
+ row.onclick=()=>{cid=x.id;draw();refresh()};return row
+ }))
+ if(!items.length)$('list').append(node('div','No matching shipments','bar'))
+}
+async function refresh(){
+ try{
+ if(!customer){
+ if(!sessionStorage.ops){$('login').hidden=false;return}
+ const d=await api('ops');data=d.list
+ $('login').hidden=true;$('dashboard').hidden=$('queue').hidden=false
+ $('mode').textContent='● '+d.mode+' · live'
+ $('stats').replaceChildren(...['Contacted','Resolved','Rescued','Median resolution','Est. cost / rescue'].map((t,i)=>{let box=node('div',t);box.append(node('b',d.metrics[i]));return box}))
+ if(!cid)cid=data[0]?.id
+ draw()
+ }
+ if(!cid)return
+ const id=cid, res=await api((customer?'chat/':'ops/')+id)
+ if(cid!==id)return
+ const x=customer?res:data.find(x=>x.id===id)
+ state=x.state;$('panel').hidden=false
+ $('title').textContent=x.brand+(customer?' · Delivery support':' · '+x.awb)
+ $('link').hidden=customer;$('link').href='/chat#'+cid
+ $('take').hidden=customer||!['Open','Human'].includes(state)
+ $('take').textContent=state==='Human'?'Resume agent':'Take over'
+ const disabled=customer?['Stopped','Resolved','Closed'].includes(state):state!=='Human'
+ $('send').disabled=$('msg').disabled=disabled||busy
+ $('msg').placeholder=disabled?(state==='Open'?'Take over to reply':'Chat closed'):'Type a message'
+ const events=customer?res.events:res,signature=id+JSON.stringify(events)
+ if(last!==signature){
+ last=signature
+ $('thread').replaceChildren(...events.map(e=>{
+ const time=new Date(e.at*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
+ if(e.role==='Event')return node('div',time+' · '+e.text,'Event')
+ const b=node('div',e.text,'bubble '+((e.role==='Customer')===customer?'mine':''))
+ b.append(node('small',e.role+' · '+time));return b}))
+ $('thread').scrollTop=$('thread').scrollHeight
+ }
+ }catch(e){$('error').textContent=e.message}
+}
+async function act(path,text){
+ if(busy||!text.trim())return
+ busy=true;$('send').disabled=true;$('error').textContent=''
+ try{await api(path,text);$('msg').value=''}catch(e){$('error').textContent=e.message}
+ finally{busy=false;refresh()}
+}
+$('take').onclick=()=>act('ops/'+cid+'/'+(state==='Human'?'release':'take'),'change')
+$('compose').onsubmit=e=>{e.preventDefault();act(customer?'chat/'+cid:'ops/'+cid+'/reply',$('msg').value)}
+$('login').onsubmit=e=>{e.preventDefault();sessionStorage.ops=$('token').value;$('token').value='';$('error').textContent='';refresh()}
+$('filter').onchange=$('search').oninput=draw
+if(customer){document.body.className='customer';$('grid').style.display='block'}
+refresh();setInterval(refresh,3500)
+</script></html>
