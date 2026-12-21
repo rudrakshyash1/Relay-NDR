@@ -1,5 +1,9 @@
 # Relay • Dellivery NDR recovery
 
+**[Open the live Relay NDR dashboard](https://relay-ndr-production.up.railway.app/)**
+
+The demo uses synthetic shipments. Sign in with your operator token.
+
 FastAPI, SQLite and a browser chat. A local character-trigram nearest-neighbour model handles paraphrases. Deterministic rules extract delivery details, enforce confirmation and control TMS writes. No LLM or external AI credentials required. See [discovery](docs/discovery.md).
 
 ## Start a local demo
