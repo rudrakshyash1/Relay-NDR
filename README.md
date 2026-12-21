@@ -1,6 +1,6 @@
 # Relay • Dellivery NDR recovery
 
-**[Open the live Relay NDR dashboard](https://relay-ndr-production.up.railway.app/)**
+**[Open the live Relay NDR dashboard](https://relay-ndr-production.up.railway.app/)** · [Railway project dashboard](https://railway.com/project/5f37b67f-a780-493e-ad0a-a45aa9aba5cb) (project access required)
 
 The demo uses synthetic shipments. Sign in with your operator token.
 
