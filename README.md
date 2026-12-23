@@ -68,7 +68,7 @@ The worker scans every open page, waits 120 seconds and repeats. The per-key lim
 
 ## Pilot limits
 
-Distribute the private customer link manually in this demo. Anyone with the link can access that conversation. No outbound WhatsApp or voice provider is connected. Treat SQLite as sensitive storage because it contains chat and address details. Use encrypted storage and a retention policy before handling real data. Production still needs password recovery, audit controls, cross-shipment consent management and stronger free-text moderation. Language and address parsing are limited, especially with mixed scripts and nonstandard formats. Corrections use the existing city. Per-brand policies are future work.
+Distribute the private customer link manually in this demo. Anyone with the link can access that conversation. WhatsApp is optional and disabled by default. No voice provider is connected. Treat SQLite as sensitive storage because it contains chat and address details. Use encrypted storage and a retention policy before handling real data. Production still needs password recovery, audit controls, cross-shipment consent management and stronger free-text moderation. Language and address parsing are limited, especially with mixed scripts and nonstandard formats. Corrections use the existing city. Per-brand policies are future work.
 
 ## Analytics and downloads
 
@@ -97,3 +97,28 @@ The open non-delivery feed has no final delivery outcomes. The model is logistic
 Run `python train_risk.py` to reproduce the weights and compare against a constant training-prevalence baseline. The fixed 8,000/2,000 synthetic train/test split produced Brier scores of 0.2152 for the model and 0.2501 for the baseline (lower is better). This checks synthetic behavior only. Use `python train_risk.py --write` to regenerate the embedded coefficients and `node --test test_risk.cjs` to test the UI logic. No Python ML package is needed at runtime.
 
 Before business use, collect timestamped pre-attempt features and actual next-attempt outcomes, separate training and evaluation by time and shipment, and evaluate calibration and error rates on unseen real deliveries. Do not use the example scores to deny service.
+
+## WhatsApp Business · customer-initiated text pilot
+
+**Try it without credentials.** Explore the demo → WhatsApp → Simulate customer reply → Open inbox. Send a practice response and return to WhatsApp. The demo uses local examples only. It never sends messages to Meta.
+
+**Connect a Meta test number.** In a private test deployment, use an authorized test recipient and synthetic shipments. Configure secrets in Railway service Variables, never in this repository, screenshots or chat.
+
+| Variable | Value |
+| --- | --- |
+| WA_VERIFY_TOKEN | A new, random private webhook verification string. Enter the same value in Meta. |
+| WA_APP_SECRET | Meta app secret for verifying webhook signatures |
+| WA_PHONE_NUMBER_ID | Numeric Cloud API phone number ID, not the display number |
+| WA_ACCESS_TOKEN | Meta access token with WhatsApp messaging permission for that number |
+| WA_GRAPH_VERSION | Supported Graph API version selected for the app, including the leading v and trailing .0 |
+| WA_ENABLED | Set to 1 only when ready for external test messages. Omit or set to 0 to disable. |
+
+1. Set the first five variables. The callback for the existing Railway domain is https://relay-ndr-production.up.railway.app/webhooks/whatsapp. For a separate test environment use its own HTTPS domain and the same path. Avoid logging callback query strings because verification uses a token.
+2. In the Meta app, configure WhatsApp webhooks, verify the callback, subscribe to the messages field and ensure the app is subscribed to the intended WhatsApp Business Account. Set WA_ENABLED to 1 and let the single worker restart. A configured indicator means local settings are present, not that Meta has verified credentials.
+3. Sign in as an admin. In WhatsApp select an active case and enter a consenting test customer's international number with country code, digits only. Confirm the number independently. Generate a code and share it privately with that customer. The customer sends the exact JOIN message to the business number within ten minutes. Creating a code does not send anything. Only one case can be active per number.
+4. Once paired, the customer receives an opening message. Test a scheduling question, then take over in Inbox and use **Send via WhatsApp**. Check the timeline for acceptance and subsequent status updates. Test STOP last. Disconnect completed cases from the WhatsApp page before reusing a number. The old browser chat link remains closed after disconnect. Reconnect via a new code for the same verified customer.
+5. Test with a non-production TMS tenant. Without a TMS key, shipment updates are simulated even when WhatsApp messages are real. Confirmed actions use the existing delivery workflow. An admin can disconnect a chat. Turning WA_ENABLED off stops the channel after restart.
+
+**Limits.** Text only. No bulk outreach, templates, attachments or automatic outbound reminders. Replies stop shortly before 24 hours after the latest customer message. WhatsApp sends use the configured business number and may incur provider charges. Webhooks require a valid signature. SQLite stores active phone numbers, queued events, message IDs and transcripts. Processed queue payloads are cleared. Protect the volume and plan retention before real use. One worker processes queued events. Interrupted or ambiguous sends require manual review to avoid duplicates. Messages marked uncertain in wa_inbox are not automatically replayed. Delivery status events are informational. No provider credentials are required for the mocked tests in test_whatsapp.py.
+
+[Meta Cloud API text message reference](https://www.postman.com/meta/whatsapp-business-platform/request/8gvd47s/send-text-message)

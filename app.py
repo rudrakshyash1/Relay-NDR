@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 import agent
+import whatsapp
 import tms
 
 os.umask(0o077)
@@ -213,6 +214,8 @@ async def lifespan(app):
                 ),
                 "",
             )
+    if whatsapp.ready():
+        threading.Thread(target=wa.worker, args=(stop,), daemon=True).start()
     for poll in [True, False] if KEY else [False]:
         threading.Thread(target=worker, args=(stop, poll), daemon=True).start()
     yield
@@ -220,6 +223,10 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+wa = whatsapp.Channel(db, guard, locks, load, save, log, deliver, digest(KEY))
+wa.routes(app)
 
 
 @app.exception_handler(RequestValidationError)
@@ -277,6 +284,8 @@ def home():
 @app.get("/api/chat/{cid}")
 def chat(cid: str):
     c = load(cid)
+    if c.get("wa_private") or wa.link(cid):
+        raise HTTPException(409, "This conversation moved to WhatsApp.")
     return dict(
         brand=c["brand"],
         state=c["state"],
@@ -286,7 +295,10 @@ def chat(cid: str):
 
 @app.post("/api/chat/{cid}")
 def send(cid: str, body: Message):
-    return deliver(cid, body.text)
+    with locks[cid]:
+        if wa.link(cid) or load(cid).get("wa_private"):
+            raise HTTPException(409, "Continue this conversation on WhatsApp.")
+        return deliver(cid, body.text)
 
 
 # The desk runs in one worker. Accounts persist, sessions end on restart.
@@ -475,11 +487,22 @@ def access(name:str,action:Literal["enable","disable"],user=Depends(admin)):
     return {"ok":True}
 
 
+@app.post("/api/whatsapp/{cid}/pair", dependencies=[Depends(admin)])
+def pair_whatsapp(cid: str, body: whatsapp.Pair):
+    return wa.pair(cid, body.phone)
+
+
+@app.post("/api/whatsapp/{cid}/disconnect", dependencies=[Depends(admin)])
+def disconnect_whatsapp(cid: str):
+    return wa.disconnect(cid)
+
+
 def shipment_summary(c):
     # Only non-conversational fields are needed for analytics.
     outcome = c.get("outcome")
     return dict(
         **{k: c[k] for k in ("id", "brand", "awb", "reason", "lang", "state", "created")},
+        waOnly=bool(c.get("wa_private")),
         ended=c.get("ended"),
         outcome=outcome,
         rescued=outcome in ("address", "payment-mode", "reattempt"),
@@ -490,7 +513,10 @@ def shipment_summary(c):
 
 @app.get("/api/ops", dependencies=[Depends(auth)])
 def desk():
+    linked = dict(wa.sql("SELECT cid,last_at FROM wa_links WHERE number IS NOT NULL"))
     data = [shipment_summary(c) for c in rows() if c["tenant"] == digest(KEY)]
+    for row in data:
+        row["whatsappUntil"] = linked[row["id"]] + 86370 if row["id"] in linked else None
     durations = [c["ended"] - c["created"] for c in data if c.get("ended")]
     rescued = sum(c["rescued"] for c in data)
     sent = sum(c["sent"] for c in data)
@@ -508,6 +534,7 @@ def desk():
             "₹" + str(cost) if cost != None else "—",
         ],
         price=price,
+        whatsapp=whatsapp.ready(),
         list=data,
     )
 
@@ -530,9 +557,16 @@ def operate(cid: str, action: str, body: Message):
             or c.get("outbox")
         ):
             raise HTTPException(409)
-        if action == "reply" and c["state"] == "Human":
+        if action in ("reply", "whatsapp") and c["state"] == "Human":
+            if c.get("wa_private") and not wa.link(cid):
+                raise HTTPException(409, "Reconnect WhatsApp to reply.")
+            if bool(wa.link(cid)) != (action == "whatsapp"):
+                raise HTTPException(409, "Channel changed. Review the chat before sending.")
             if re.search(agent.PROMISE, body.text, re.I):
                 raise HTTPException(400, "Commercial promises are blocked")
+            if wa.link(cid):
+                if not wa.send(c, body.text):
+                    raise HTTPException(502, "Send unconfirmed. Check WhatsApp before retrying.")
             log(c, "Desk", body.text)
         elif action in ("take", "release"):
             c["state"] = "Human" if action == "take" else "Open"

@@ -116,6 +116,13 @@ h2{font-size:17px;margin:0 0 4px;letter-spacing:-.4px}
 #forecast strong{font-size:26px;display:block;margin-bottom:6px}
 #riskDetails{margin-top:16px}#riskDetails summary{cursor:pointer;font-weight:600}
 @media(max-width:1050px){#riskLayout{grid-template-columns:1fr}#riskRows{max-height:55vh;overflow:auto}}
+
+.waPhone{max-width:480px;background:var(--bg);padding:16px;margin:20px auto;border-radius:18px}
+#waHistory{display:flex;flex-direction:column;gap:12px;margin-top:18px;max-height:46vh;overflow:auto}
+#waForm{padding:12px 0}#waNumber{flex-basis:250px}
+#waCode{font-weight:600;overflow-wrap:anywhere;color:var(--accent)}
+#waBanner{padding:10px 16px;background:var(--tint);font-weight:600}
+.desk #rail{overflow:auto}
 </style>
 <nav id="rail" aria-label="Workspace"><strong><i>↗</i> Relay</strong><small>WORKSPACE</small></nav><header><i>↗</i><strong>Relay</strong> / Delivery recovery <span id="mode"></span><button hidden id="account">Account</button><button id="theme"></button><button hidden id="exit">Sign out</button></header>
 <main>
@@ -160,6 +167,30 @@ h2{font-size:17px;margin:0 0 4px;letter-spacing:-.4px}
 <p id="notice" hidden>Sample data. Open Handoffs to try AI assist and edit a suggested reply. Leaving the demo clears your changes.</p>
 <div id="error" role="alert"></div>
 <div id="dashboard" hidden><h1 id="heading">Overview</h1>
+<div id="waPage" hidden>
+<div class="card">
+<h2 id="waHeading">WhatsApp Business</h2>
+<p id="waStatus" role="status"></p>
+<div id="waDemo" hidden>
+<p class="muted">Simulate a customer message and review the reply in the inbox. Nothing leaves this browser.</p>
+<div class="waPhone">
+<b>Plum · DEMO1000</b>
+<div id="waHistory" aria-live="polite"></div>
+<div class="bar"><button id="waInbound">Simulate customer reply</button><button id="waReview">Open inbox →</button></div>
+</div>
+</div>
+<div id="waAdmin" hidden>
+<p>Pair only a verified, consenting customer. They must send the displayed code to your business number within 10 minutes. Share it privately. Pairing does not send a message.</p>
+<form id="waForm">
+<select id="waCase" aria-label="Active shipment" required></select>
+<input id="waNumber" type="tel" required pattern="[1-9][0-9]{6,14}" placeholder="Country code + number, digits only" aria-label="WhatsApp number" autocomplete="off">
+<button class="primary" id="waCreate">Create pairing code</button>
+</form>
+<p id="waCode" role="status"></p>
+</div>
+<div id="waLinked"></div>
+</div>
+</div>
 <div id="riskPage" hidden>
 <p class="riskNote"><b>Experimental · synthetic training data</b><br>Scores estimate how difficult the next attempt may be in a simulation. They are not verified delivery probabilities. Review each case before acting.</p>
 <div id="riskLayout">
@@ -220,7 +251,7 @@ h2{font-size:17px;margin:0 0 4px;letter-spacing:-.4px}
 <button hidden id="clear"></button><div id="grid">
 <aside hidden id="queue"><div class="bar"><input placeholder="Search AWB, brand or reason" id="search"><select id="filter"><option value="">All states</option><option>Open</option><option>Human</option><option>Resolved</option><option>Stopped</option><option>Closed</option></select></div><div id="list"></div></aside>
 <article id="panel" hidden><div class="bar"><b id="title"></b><a target="_blank" rel="noreferrer" id="link">Customer chat ↗</a><button id="take"></button></div>
-<div id="thread"></div><div hidden id="assist"></div><form id="compose"><input required maxlength="1200" id="msg" autocomplete="off"><button id="send" class="primary">Send ↑</button></form></article>
+<div hidden id="waBanner"></div><div id="thread"></div><div hidden id="assist"></div><form id="compose"><input required maxlength="1200" id="msg" autocomplete="off"><button id="send" class="primary">Send ↑</button></form></article>
 </div></main>
 <script>
 const $=id=>document.getElementById(id), customer=location.pathname==='/chat'
@@ -370,6 +401,7 @@ theme(dark)
 $('theme').onclick=()=>theme(!document.documentElement.classList.contains('dark'))
 let page='Overview',reason='',chartKey=''
 function navigate(view,status='',exception='',id=''){
+ if(view!=='WhatsApp'){$('waCode').textContent='';$('waNumber').value=''}
  page=view;reason=exception;cid=id;last=''
  $('filter').value=status;$('search').value=''
  $('msg').value='';$('panel').hidden=true
@@ -612,10 +644,76 @@ $('resetRisk').onclick=()=>{
 }
 forecast()
 
-const views=['Overview','Inbox','Handoffs','Analytics','Delivery risk']
+let waEnabled=false,waKey='',waSending=false
+function renderWA(){
+ const sample=data.find(x=>x.id==='sample0')
+ $('waDemo').hidden=!demo
+ $('waAdmin').hidden=demo||!waEnabled||user?.role!=='admin'
+ $('waHeading').textContent=demo?'WhatsApp simulator':'WhatsApp Business'
+ $('waStatus').textContent=demo?'Practice only · no external messages':waEnabled?
+  'Configured · customer-initiated text conversations only':'Live messaging is off. A project owner must configure the Meta credentials and webhook.'
+ if(demo){
+  $('waHistory').replaceChildren(...sample.events.filter(e=>e.role!=='Event').map(e=>{
+   const bubble=node('div',e.text,'bubble '+(e.role==='Customer'?'':'mine'))
+   bubble.append(node('small',e.role==='Customer'?'Customer':e.role+' · simulated'))
+   return bubble
+  }))
+  $('waInbound').disabled=!!sample.simulated
+  return
+ }
+ const key=JSON.stringify(data.map(x=>[x.id,x.state,x.whatsappUntil,x.whatsappUntil>Date.now()/1000]))
+ if(key===waKey)return
+ waKey=key
+ const old=$('waCase').value
+ const cases=data.filter(x=>['Open','Human'].includes(x.state)&&!x.whatsappUntil)
+ $('waCase').replaceChildren(...cases.map(x=>new Option(x.brand+' · '+x.awb,x.id)))
+ if(cases.some(x=>x.id===old))$('waCase').value=old
+ $('waCreate').disabled=!cases.length
+ const links=data.filter(x=>x.whatsappUntil)
+ $('waLinked').replaceChildren(...links.map(x=>{
+  const row=node('div','','bar'),review=node('button','Review chat')
+  review.onclick=()=>navigate('Inbox','','',x.id)
+  row.append(node('b',x.brand+' · '+x.awb),node('small',x.whatsappUntil>Date.now()/1000?'Linked':'Reply window closed'),review)
+  if(user.role==='admin'){
+   const unlink=node('button','Disconnect')
+   unlink.onclick=async()=>{
+    if(!confirm('Disconnect WhatsApp for '+x.awb+'?'))return
+    try{await request('whatsapp/'+x.id+'/disconnect',{});await refresh()}
+    catch(e){$('error').textContent=e.message}
+   }
+   row.append(unlink)
+  }
+  return row
+ }))
+}
+$('waForm').onsubmit=async e=>{
+ e.preventDefault()
+ const id=$('waCase').value,item=data.find(x=>x.id===id)
+ if(!item)return
+ $('waCreate').disabled=true
+ try{
+  const response=await request('whatsapp/'+id+'/pair',{phone:$('waNumber').value.trim()})
+  $('waCode').textContent=item.awb+' · '+response.code+' · valid for 10 minutes'
+  $('waNumber').value=''
+ }catch(err){$('waCode').textContent=err.message}
+ finally{$('waCreate').disabled=!$('waCase').value}
+}
+$('waInbound').onclick=()=>{
+ if(!demo)return
+ const item=data.find(x=>x.id==='sample0')
+ if(item.simulated)return
+ item.simulated=true
+ item.state='Human'
+ item.events.push({role:'Customer',text:'Could an operator check my delivery window?',at:Date.now()/1000},
+ {role:'Event',text:'WhatsApp simulation · assigned to desk',at:Date.now()/1000})
+ renderWA()
+}
+$('waReview').onclick=()=>navigate('Inbox','','','sample0')
+
+const views=['Overview','Inbox','Handoffs','Analytics','Delivery risk','WhatsApp']
 views.forEach((view,i)=>{
  const b=node('button',view)
- b.prepend(icon(['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',icons[0],'M12 3a4 4 0 1 0 .01 0M4 21a8 7 0 0 1 16 0','M3 3v18h18M8 16v-5M13 16V5M18 16V8','M12 3L2 21h20L12 3M12 10v4M12 17v.2'][i]))
+ b.prepend(icon(['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',icons[0],'M12 3a4 4 0 1 0 .01 0M4 21a8 7 0 0 1 16 0','M3 3v18h18M8 16v-5M13 16V5M18 16V8','M12 3L2 21h20L12 3M12 10v4M12 17v.2','M4 20l1-5a9 9 0 1 1 4 4zM8 9q2 5 7 6'][i]))
  b.onclick=()=>navigate(view,i===2?'Human':'')
  $('rail').append(b)
 })
@@ -789,7 +887,7 @@ async function refresh(){
  try{
  if(!customer){
  if(!demo&&!user){$('login').hidden=false;return}
- const d=await api('ops');data=d.list
+ const d=await api('ops');data=d.list;waEnabled=!!d.whatsapp
  $('login').hidden=true;$('dashboard').hidden=$('queue').hidden=false
  $('mode').textContent='● '+d.mode+(demo?' · local':' · live')
  $('exit').hidden=false;$('account').hidden=demo
@@ -798,11 +896,13 @@ async function refresh(){
  $('rail').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',views[i]===page))
  $('overview').hidden=page!=='Overview'
  $('analytics').hidden=page!=='Analytics'
+ $('waPage').hidden=page!=='WhatsApp'
  $('riskPage').hidden=page!=='Delivery risk'
  $('grid').hidden=!['Inbox','Handoffs'].includes(page)
  $('filter').disabled=page==='Handoffs'
  $('clear').hidden=!reason
  $('clear').textContent=reason.replaceAll('_',' ')+' ×'
+ if(page==='WhatsApp'){renderWA();return}
  if(page==='Delivery risk'){renderRisk();return}
  if(page==='Analytics'){updateReport(d);return}
  if(page==='Overview'){charts(d.metrics);return}
@@ -817,7 +917,14 @@ async function refresh(){
  $('link').hidden=customer||demo;$('link').href='/chat#'+cid
  $('take').hidden=customer||!['Open','Human'].includes(state)
  $('take').textContent=state==='Human'?'Resume agent':'Take over'
- const disabled=customer?['Stopped','Resolved','Closed'].includes(state):state!=='Human'
+ const linked=!customer&&!!x.whatsappUntil
+ waSending=linked
+ const expired=(x.waOnly&&!linked)||linked&&(!waEnabled||x.whatsappUntil<=Date.now()/1000)
+ $('waBanner').hidden=!linked&&!x.simulated&&!x.waOnly
+ $('waBanner').textContent=x.simulated?'Simulated WhatsApp · practice only':expired?'WhatsApp unavailable · wait for a new customer message or check configuration':'WhatsApp linked · replies go to the customer'
+ $('send').textContent=linked?'Send via WhatsApp':x.simulated?'Send simulation':'Send ↑'
+ $('link').hidden=customer||demo||linked||x.waOnly
+ const disabled=customer?['Stopped','Resolved','Closed'].includes(state):state!=='Human'||expired
  $('send').disabled=$('msg').disabled=disabled||busy
  $('msg').placeholder=disabled?(state==='Open'?'Take over to reply':'Chat closed'):'Type a message'
  const events=customer?res.events:res,signature=id+JSON.stringify(events)
@@ -836,12 +943,13 @@ async function refresh(){
 }
 async function act(path,text){
  if(busy||!text.trim())return
+ if(path.endsWith('/whatsapp')&&!confirm('Send this reply to the linked WhatsApp customer?'))return
  busy=true;$('send').disabled=true;$('error').textContent=''
  try{await api(path,text);if(path.endsWith('/take'))$('filter').value='';$('msg').value=''}catch(e){$('error').textContent=e.message}
  finally{busy=false;refresh()}
 }
 $('take').onclick=()=>act('ops/'+cid+'/'+(state==='Human'?'release':'take'),'change')
-$('compose').onsubmit=e=>{e.preventDefault();act(customer?'chat/'+cid:'ops/'+cid+'/reply',$('msg').value)}
+$('compose').onsubmit=e=>{e.preventDefault();act(customer?'chat/'+cid:'ops/'+cid+(waSending?'/whatsapp':'/reply'),$('msg').value)}
 $('preview').onclick=()=>{
  page='Overview';chartKey='';reason='';demo=true;data=sampleDesk();cid=data[0].id
  $('notice').hidden=false;$('error').textContent='';$('login').reset()
