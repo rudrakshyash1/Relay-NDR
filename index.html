@@ -3,10 +3,34 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#162f37;font:14px/1.5 system-ui,sans-serif}header,.bar,form{display:flex;align-items:center;gap:12px}header{padding:15px 5%;background:#10333a;color:white}header strong{font-size:21px;letter-spacing:-1px}header i{font-style:normal;background:#9dedbe;color:#10333a;padding:0 9px;border-radius:9px;font-size:24px}header span{margin-left:auto;color:#a4eac7}main{width:90%;max-width:1380px;margin:25px auto}h1{font-size:26px;letter-spacing:-1px}section,article,aside{border:1px solid #dfe6e7;background:white;border-radius:15px;overflow:hidden}section{display:grid;grid-template-columns:repeat(5,1fr);margin-bottom:20px}section div{padding:15px 22px;border-right:1px solid #edf1f2;color:#587178}section b{display:block;font-size:26px;color:#15383d}section div:nth-child(3) b{color:#008764}#grid{display:grid;grid-template-columns:36% 1fr;gap:18px}input,select,button,a{font:inherit;border:1px solid #d7e0e2;background:white;border-radius:9px;padding:10px;color:inherit;min-width:0}input{flex:1}button,a{cursor:pointer;font-weight:600;text-decoration:none}button:hover,a:hover{border-color:#159574}.primary{background:#08785f;color:white}button:disabled{opacity:.5;cursor:auto}.bar,form{padding:16px;flex-wrap:wrap}.bar b{margin-right:auto}.row{width:100%;border:0;border-top:1px solid #edf1f1;text-align:left;padding:17px;border-radius:0}.selected{background:#e4f6ef;box-shadow:inset 4px 0 #138765}.row small,small{display:block;font-weight:400;color:#577079;margin-top:5px}.tag{float:right;border-radius:20px;background:#f1f4f6;color:#405b65;padding:3px 10px;font-size:12px}.Human{background:#fff0cd;color:#864800}.Resolved{background:#ccf5de;color:#12643d}#list{height:53vh;overflow:auto}#thread{height:47vh;overflow:auto;background:#eff5f2;padding:18px;display:flex;flex-direction:column;gap:14px}.bubble{padding:12px 16px;background:white;border-radius:2px 14px 14px 14px;align-self:start;max-width:80%;overflow-wrap:anywhere;box-shadow:0 1px 2px #1322}.mine{background:#c6efd9;align-self:end;border-radius:14px 2px 14px 14px}.Event{text-align:center;color:#55736b;font-size:12px}.customer main{max-width:550px}.customer #thread{height:65vh}#login{max-width:420px;margin:15vh auto;background:white;border-radius:16px}#error{color:#a13315} [hidden]{display:none!important}
 @media(max-width:800px){#grid{grid-template-columns:1fr}section{grid-template-columns:repeat(2,1fr)}section div{padding:10px}#list{height:22vh}main{margin:12px auto;width:95%}.bar{gap:6px;padding:10px}header{font-size:12px}#thread{height:42vh}}
+
+#login{display:block;margin:clamp(32px,10vh,120px) auto;padding:clamp(22px,4vw,36px);box-shadow:0 16px 50px #10333a10;border:1px solid #dfe6e7}
+#login h1{margin:6px 0;font-size:30px}
+#login p{color:#536970;margin:0 0 22px}
+#login input,#login button{width:100%;margin-top:9px;padding:12px}
+#login label{display:block;font-weight:600}
+#login hr{border:0;border-top:1px solid #dae5e3;margin:22px 0}
+#login small{letter-spacing:2px;font-weight:700;color:#08785f}
+#exit{color:#10333a;padding:6px 12px}
+#notice{background:#dcf4eb;color:#125342;padding:12px 16px;border-radius:10px}
+#error:not(:empty){padding:12px;background:#fff2eb;border-radius:8px;margin:10px auto;max-width:420px}
+.row:hover{background:#edf8f4}
+@media(max-width:600px){header{flex-wrap:wrap;gap:7px}header span{font-size:11px}#search{flex-basis:150px}#grid>*{min-width:0}#stats div:last-child{grid-column:span 2}}
 </style>
-<header><i>↗</i><strong>Relay</strong> / Delivery recovery <span id="mode"></span></header>
+<header><i>↗</i><strong>Relay</strong> / Delivery recovery <span id="mode"></span><button hidden id="exit">Sign out</button></header>
 <main>
-<form id="login" hidden><b>Operations desk</b><input type="password" required placeholder="Ops token" id="token"><button class="primary">Sign in</button></form>
+<form id="login" hidden>
+<small>RELAY / OPERATIONS</small>
+<h1>Recovery desk</h1>
+<p>Review failed deliveries and help customers arrange another attempt.</p>
+<button type="button" class="primary" id="preview">Explore the demo →</button>
+<small style="letter-spacing:0;font-weight:400">Sample shipments only. No account required.</small>
+<hr>
+<label for="token">Operator access</label>
+<input type="password" required autocomplete="current-password" placeholder="Operations token" id="token">
+<button>Sign in</button>
+</form>
+<p id="notice" hidden>Sample metrics and shipments. Try Take over, send a reply, then resume the agent. Leaving the demo clears your changes.</p>
 <div id="error" role="alert"></div>
 <div id="dashboard" hidden><h1>Recovery desk</h1><section id="stats"></section></div>
 <div id="grid">
@@ -18,9 +42,38 @@
 const $=id=>document.getElementById(id), customer=location.pathname==='/chat'
 let cid=location.hash.slice(1),data=[],state='',last='',busy=false
 const node=(tag,text,cls='')=>{let n=document.createElement(tag);n.textContent=text;n.className=cls;return n}
+let demo=false
+function sampleDesk(){
+ const cases=[
+ ['Plum','CUSTOMER_UNAVAILABLE','Open','en','We missed you today. When can we try again?','Tomorrow after 4 pm works for me.'],
+ ['Wakefit','ADDRESS_INCOMPLETE','Human','en','Could you confirm a nearby landmark?','Please connect me to an operator.'],
+ ['Snitch','CUSTOMER_UNAVAILABLE','Resolved','hinglish','Kal delivery phir se try karein?','Haan, kal please.','Reattempt scheduled for tomorrow.'],
+ ['boAt','CUSTOMER_REFUSED','Stopped','en','Would you like another delivery attempt?','Please stop messaging me.','Messages stopped.'],
+ ['Mamaearth','ADDRESS_INCOMPLETE','Resolved','en','Please confirm the updated address.','Yes, confirmed.','Address updated.']
+ ]
+ return cases.map(([brand,reason,state,lang,opening,reply,end],i)=>({
+  id:'sample'+i,awb:'DEMO100'+i,brand,reason,state,lang,
+  events:[['Agent',opening],['Customer',reply],['Event',end]].filter(pair=>pair[1])
+   .map(([role,text],j)=>({role,text,at:Date.now()/1000-3600+i*300+j*60}))
+ }))
+}
+function practice(path,body){
+ if(path==='ops')return {list:data,mode:'Practice',metrics:[data.length,2,'40%','2 min','₹1.25']}
+ const [,id,action]=path.split('/')
+ const item=data.find(x=>x.id===id)
+ if(!item)throw Error('Select a sample shipment.')
+ if(!action)return item.events
+ const event=(role,text)=>item.events.push({role,text,at:Date.now()/1000})
+ if(action==='reply'&&item.state==='Human')event('Desk',body)
+ else if(action==='take'||action==='release'){
+  item.state=action==='take'?'Human':'Open'
+  event('Event',action==='take'?'Operator took over':'Agent resumed')
+ }
+}
 async function api(path,body){
+ if(demo)return practice(path,body)
  const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Ops-Token':customer?'':sessionStorage.ops||''},body:body?JSON.stringify({text:body}):undefined,cache:'no-store'})
- if(!r.ok){if(r.status===401){sessionStorage.removeItem('ops');$('login').hidden=false}throw Error((await r.json()).detail||'Request failed')}
+ if(!r.ok){if(r.status===401){sessionStorage.removeItem('ops');$('login').hidden=false;for(const id of ['panel','queue','dashboard','exit'])$(id).hidden=true;$('mode').textContent='';$('error').textContent='Invalid operator token.';throw Error('Invalid operator token.')}throw Error((await r.json()).detail||'Request failed')}
  return r.json()
 }
 function draw(){
@@ -36,10 +89,11 @@ function draw(){
 async function refresh(){
  try{
  if(!customer){
- if(!sessionStorage.ops){$('login').hidden=false;return}
+ if(!demo&&!sessionStorage.ops){$('login').hidden=false;return}
  const d=await api('ops');data=d.list
  $('login').hidden=true;$('dashboard').hidden=$('queue').hidden=false
- $('mode').textContent='● '+d.mode+' · live'
+ $('mode').textContent='● '+d.mode+(demo?' · local':' · live')
+ $('exit').hidden=false
  $('stats').replaceChildren(...['Contacted','Resolved','Rescued','Median resolution','Est. cost / rescue'].map((t,i)=>{let box=node('div',t);box.append(node('b',d.metrics[i]));return box}))
  if(!cid)cid=data[0]?.id
  draw()
@@ -50,7 +104,7 @@ async function refresh(){
  const x=customer?res:data.find(x=>x.id===id)
  state=x.state;$('panel').hidden=false
  $('title').textContent=x.brand+(customer?' · Delivery support':' · '+x.awb)
- $('link').hidden=customer;$('link').href='/chat#'+cid
+ $('link').hidden=customer||demo;$('link').href='/chat#'+cid
  $('take').hidden=customer||!['Open','Human'].includes(state)
  $('take').textContent=state==='Human'?'Resume agent':'Take over'
  const disabled=customer?['Stopped','Resolved','Closed'].includes(state):state!=='Human'
@@ -76,8 +130,14 @@ async function act(path,text){
 }
 $('take').onclick=()=>act('ops/'+cid+'/'+(state==='Human'?'release':'take'),'change')
 $('compose').onsubmit=e=>{e.preventDefault();act(customer?'chat/'+cid:'ops/'+cid+'/reply',$('msg').value)}
-$('login').onsubmit=e=>{e.preventDefault();sessionStorage.ops=$('token').value;$('token').value='';$('error').textContent='';refresh()}
+$('preview').onclick=()=>{
+ demo=true;data=sampleDesk();cid=data[0].id
+ $('notice').hidden=false;$('error').textContent='';$('token').value=''
+ $('exit').textContent='Exit demo';refresh()
+}
+$('exit').onclick=()=>{sessionStorage.removeItem('ops');location.replace('/')}
+$('login').onsubmit=async e=>{e.preventDefault();$('preview').disabled=true;sessionStorage.ops=$('token').value;$('token').value='';$('error').textContent='';await refresh();$('preview').disabled=false}
 $('filter').onchange=$('search').oninput=draw
 if(customer){document.body.className='customer';$('grid').style.display='block'}
-refresh();setInterval(refresh,3500)
+refresh();setInterval(()=>{if(!demo)refresh()},3500)
 </script></html>
