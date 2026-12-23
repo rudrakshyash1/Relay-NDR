@@ -77,3 +77,13 @@ Open **Analytics** in the practice desk or a signed-in staff session. Filter by 
 The recovery rate divides accepted reattempt, address and payment changes by cases opened. It does not measure successful deliveries. Returns count towards resolution time but do not count as rescues. Reply rate counts conversations with at least one customer message. Estimated cost per rescue uses all agent and desk messages in the selection times INR_PER_MESSAGE, divided by rescues. The practice desk uses synthetic examples at INR 0.50 per message.
 
 CSV includes shipment identifiers and per-case metrics. Handle it as private operational data. The PDF is a visual summary grouped by brand, exception and opening day. Both files are generated locally from the current selection without conversation text or addresses.
+
+## AI assist
+
+Choose **Explore the demo → Handoffs → Use draft**. Edit the suggestion before pressing Send. In the inbox, take over an open conversation to enable editing. Assist is visible only on the desk. It never changes a shipment, sends a message, or confirms an action by itself.
+
+A small browser classifier matches words and phrases to examples using character trigrams. It marks mixed signals and can abstain. Suggestions use reviewed-by-operator templates in English, Hindi, Hinglish or Tamil based on the shipment language and message. These estimates can miss sarcasm, mixed scripts, negation and unusual phrasing. Read the original message before responding.
+
+For English conversations, **Check with device AI** appears only if the browser reports an already available on-device Prompt API model. This optional check classifies the latest customer message separately. Only an allowed tone label is displayed. There are no cloud AI requests, model downloads or API keys required. Neither tone estimates nor suggested drafts are written to the server unless an operator sends a reply.
+
+Run the local assistant tests with `node --test test_assist.cjs` (Node 20+). The optional model interface is simulated in tests.
