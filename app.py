@@ -10,7 +10,8 @@ import time
 from collections import defaultdict
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from typing import Literal
+from fastapi import Depends, FastAPI, Request, Response, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
@@ -260,6 +261,13 @@ if os.getenv("ENABLE_EVAL") == "1":
         return dict(messages=deliver(id, body.text))
 
 
+@app.get("/healthz")
+def health():
+    with guard:
+        db.execute("SELECT 1 FROM chats LIMIT 1").fetchone()
+    return {"status": "ok"}
+
+
 @app.get("/")
 @app.get("/chat")
 def home():
@@ -281,9 +289,190 @@ def send(cid: str, body: Message):
     return deliver(cid, body.text)
 
 
-def auth(x_ops_token: str = Header(default="")):
-    if not OPS or not secrets.compare_digest(x_ops_token.encode(), OPS.encode()):
-        raise HTTPException(401)
+# The desk runs in one worker. Accounts persist, sessions end on restart.
+db.execute("""CREATE TABLE IF NOT EXISTS staff(
+    username TEXT PRIMARY KEY, role TEXT NOT NULL, salt TEXT NOT NULL,
+    verifier TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1)""")
+sessions = {}
+attempts = []
+cookie = "__Host-relay"
+hash_slots = threading.BoundedSemaphore(3)
+
+
+class Credentials(BaseModel):
+    username: str = Field(pattern=r"^[a-zA-Z0-9._-]{3,48}$")
+    password: str = Field(min_length=12, max_length=128)
+
+
+class Setup(Credentials):
+    token: str = Field(min_length=1, max_length=512)
+
+
+class Member(Credentials):
+    role: Literal["admin", "operator"]
+
+
+class Password(BaseModel):
+    current: str = Field(min_length=1, max_length=128)
+    replacement: str = Field(min_length=12, max_length=128)
+
+
+def derive(password, salt):
+    with hash_slots:
+        return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 600000).hex()
+
+
+def protected(request: Request, response: Response):
+    response.headers["Cache-Control"]="no-store"
+    # Browsers cannot submit custom headers cross-origin without CORS approval.
+    if (request.method != "GET" and request.headers.get("x-relay") != "desk") or request.headers.get("sec-fetch-site") == "cross-site":
+        raise HTTPException(403)
+
+
+def limit(name):
+    now = time.monotonic()
+    with guard:
+        attempts[:] = [(u,t) for u,t in attempts if t > now-60]
+        if len(attempts) >= 80 or sum(u == name for u,_ in attempts) >= 8:
+            raise HTTPException(429, "Too many attempts. Wait a minute.")
+        attempts.append((name,now))
+
+
+def expire():
+    now = time.monotonic()
+    for key, (_,end) in list(sessions.items()):
+        if end <= now:
+            sessions.pop(key)
+
+
+def revoke(name):
+    for key, (user,_) in list(sessions.items()):
+        if user == name:
+            sessions.pop(key)
+
+
+def auth(request: Request, _: None = Depends(protected)):
+    key = digest(request.cookies.get(cookie,""))
+    with guard:
+        expire()
+        if key in sessions:
+            name = sessions[key][0]
+            row = db.execute("SELECT role FROM staff WHERE username=? AND enabled=1",(name,)).fetchone()
+            if row:
+                return dict(username=name, role=row[0])
+    raise HTTPException(401, "Session ended. Sign in again.")
+
+
+def admin(user=Depends(auth)):
+    if user["role"] != "admin":
+        raise HTTPException(403, "Admin access required.")
+    return user
+
+
+def issue(response, name, role):
+    raw = secrets.token_urlsafe(32)
+    expire()
+    sessions[digest(raw)] = (name, time.monotonic()+28800)
+    response.set_cookie(cookie, raw, max_age=28800, secure=True, httponly=True, samesite="strict")
+    return dict(username=name, role=role)
+
+
+def create_staff(body,role,first=False):
+    name=body.username.lower()
+    salt=secrets.token_hex(16)
+    verifier=derive(body.password,salt)
+    with guard:
+        if first and db.execute("SELECT 1 FROM staff LIMIT 1").fetchone():
+            raise HTTPException(409,"Setup already completed.")
+        try:
+            db.execute("INSERT INTO staff(username,role,salt,verifier) VALUES(?,?,?,?)",
+                       (name,role,salt,verifier))
+        except sqlite3.IntegrityError:
+            raise HTTPException(409,"Username already taken.")
+    return name
+
+
+@app.get("/api/session",dependencies=[Depends(protected)])
+def session(request: Request):
+    with guard:
+        try:
+            return dict(user=auth(request),setup=False)
+        except HTTPException:
+            return dict(user=None,setup=not bool(db.execute("SELECT 1 FROM staff LIMIT 1").fetchone()))
+
+
+@app.post("/api/setup",dependencies=[Depends(protected)])
+def setup(body: Setup,response: Response):
+    limit("@setup")
+    if not OPS or not secrets.compare_digest(body.token.encode(),OPS.encode()):
+        raise HTTPException(403,"Invalid setup token.")
+    name=create_staff(body,"admin",True)
+    with guard:
+        return issue(response,name,"admin")
+
+
+@app.post("/api/login",dependencies=[Depends(protected)])
+def login(body: Credentials,response: Response):
+    name=body.username.lower()
+    limit(name)
+    with guard:
+        row=db.execute("SELECT salt,verifier,role FROM staff WHERE username=? AND enabled=1",(name,)).fetchone()
+    check=derive(body.password,row[0] if row else "00"*16)
+    with guard:
+        if not row or not secrets.compare_digest(check,row[1]) or not db.execute(
+            "SELECT 1 FROM staff WHERE username=? AND enabled=1 AND verifier=?",(name,check)
+        ).fetchone():
+            raise HTTPException(401,"Incorrect username or password.")
+        return issue(response,name,row[2])
+
+
+@app.post("/api/logout",dependencies=[Depends(protected)])
+def logout(request: Request,response: Response):
+    with guard:
+        sessions.pop(digest(request.cookies.get(cookie,"")),None)
+    response.delete_cookie(cookie,secure=True,httponly=True,samesite="strict")
+    return {"ok":True}
+
+
+@app.post("/api/password")
+def password(body: Password,response: Response,user=Depends(auth)):
+    name=user["username"]
+    limit(name)
+    with guard:
+        salt,old=db.execute("SELECT salt,verifier FROM staff WHERE username=?",(name,)).fetchone()
+    if not secrets.compare_digest(derive(body.current,salt),old):
+        raise HTTPException(403,"Current password is incorrect.")
+    salt=secrets.token_hex(16)
+    new=derive(body.replacement,salt)
+    with guard:
+        if not db.execute("UPDATE staff SET salt=?,verifier=? WHERE username=? AND verifier=? AND enabled=1",
+                          (salt,new,name,old)).rowcount:
+            raise HTTPException(409)
+        revoke(name)
+        return issue(response,name,user["role"])
+
+
+@app.get("/api/team")
+def team(user=Depends(admin)):
+    with guard:
+        return [dict(username=n,role=r,enabled=bool(e)) for n,r,e in
+                db.execute("SELECT username,role,enabled FROM staff ORDER BY username")]
+
+
+@app.post("/api/team")
+def add_member(body: Member,user=Depends(admin)):
+    return {"username":create_staff(body,body.role)}
+
+
+@app.post("/api/team/{name}/{action}")
+def access(name:str,action:Literal["enable","disable"],user=Depends(admin)):
+    if name==user["username"]:
+        raise HTTPException(409,"You cannot disable your own account.")
+    with guard:
+        if not db.execute("UPDATE staff SET enabled=? WHERE username=?",(action=="enable",name)).rowcount:
+            raise HTTPException(404)
+        revoke(name)
+    return {"ok":True}
 
 
 @app.get("/api/ops", dependencies=[Depends(auth)])

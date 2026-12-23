@@ -69,8 +69,16 @@ h2{font-size:17px;margin:0 0 4px;letter-spacing:-.4px}
 .card{padding:14px}.desk header{gap:5px;padding:8px}header button,#exit{padding:7px;font-size:12px}
 .recent .muted,#rail svg{display:none}#mix{gap:3%}#ring{width:40%}
 }
+
+#login label{margin-top:12px}
+#settings{width:min(94%,490px);border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--ink);padding:6px}
+#settings::backdrop{background:#061d2bb3}
+#settings form,#members .bar{border-top:1px solid var(--line)}
+#settings b{overflow-wrap:anywhere}
+#settings form b,#settings input{flex-basis:100%}
+#feedback:not(:empty){padding:12px;background:var(--tint);position:sticky;top:0}
 </style>
-<nav id="rail" aria-label="Workspace"><strong><i>↗</i> Relay</strong><small>WORKSPACE</small></nav><header><i>↗</i><strong>Relay</strong> / Delivery recovery <span id="mode"></span><button id="theme"></button><button hidden id="exit">Sign out</button></header>
+<nav id="rail" aria-label="Workspace"><strong><i>↗</i> Relay</strong><small>WORKSPACE</small></nav><header><i>↗</i><strong>Relay</strong> / Delivery recovery <span id="mode"></span><button hidden id="account">Account</button><button id="theme"></button><button hidden id="exit">Sign out</button></header>
 <main>
 <form id="login" hidden>
 <small>RELAY / OPERATIONS</small>
@@ -79,10 +87,37 @@ h2{font-size:17px;margin:0 0 4px;letter-spacing:-.4px}
 <button type="button" class="primary" id="preview">Explore the demo →</button>
 <small style="letter-spacing:0;font-weight:400">Sample shipments only. No account required.</small>
 <hr>
-<label for="token">Operator access</label>
-<input type="password" required autocomplete="current-password" placeholder="Operations token" id="token">
-<button>Sign in</button>
+<label for="username">Username</label>
+<input id="username" required autocomplete="username" pattern="[A-Za-z0-9._\-]{3,48}" placeholder="3–48 letters, digits, dots, _ or -">
+<label for="secret">Password</label>
+<input type="password" required minlength="12" maxlength="128" autocomplete="current-password" placeholder="At least 12 characters" id="secret">
+<div id="setupBox" hidden>
+<label for="token">First admin setup token</label>
+<input type="password" autocomplete="off" placeholder="Railway OPS_TOKEN" id="token">
+<small>Only the project owner needs this for initial setup.</small>
+</div>
+<button id="submitLogin" disabled>Sign in</button>
 </form>
+<dialog id="settings" aria-labelledby="accountTitle">
+<div class="bar"><b id="accountTitle">My account</b><button id="closeSettings">Close</button></div>
+<div role="status" id="feedback"></div>
+<form id="passwordForm">
+<b>Change password</b>
+<input aria-label="Current password" id="current" type="password" autocomplete="current-password" required placeholder="Current password">
+<input aria-label="New password" id="replacement" type="password" autocomplete="new-password" minlength="12" maxlength="128" required placeholder="New password · 12+ characters">
+<button>Update password</button>
+</form>
+<div id="teamBox" hidden>
+<form id="memberForm">
+<b>Add team member</b>
+<input id="member" aria-label="New username" required pattern="[A-Za-z0-9._\-]{3,48}" autocomplete="off" placeholder="Username · 3–48 characters">
+<input id="initial" aria-label="Initial password" type="password" required minlength="12" maxlength="128" autocomplete="new-password" placeholder="Initial password · 12+ characters">
+<select aria-label="Role" id="role"><option value="operator">Operator</option><option value="admin">Admin</option></select>
+<button class="primary">Create account</button>
+</form>
+<div id="members"></div>
+</div>
+</dialog>
 <p id="notice" hidden>Sample metrics and shipments. Try Take over, send a reply, then resume the agent. Leaving the demo clears your changes.</p>
 <div id="error" role="alert"></div>
 <div id="dashboard" hidden><h1 id="heading">Overview</h1>
@@ -132,11 +167,90 @@ function practice(path,body){
   event('Event',action==='take'?'Operator took over':'Agent resumed')
  }
 }
-async function api(path,body){
- if(demo)return practice(path,body)
- const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Ops-Token':customer?'':sessionStorage.ops||''},body:body?JSON.stringify({text:body}):undefined,cache:'no-store'})
- if(!r.ok){if(r.status===401){document.body.classList.remove('desk');$('clear').hidden=true;sessionStorage.removeItem('ops');$('login').hidden=false;for(const id of ['panel','queue','dashboard','exit'])$(id).hidden=true;$('mode').textContent='';$('error').textContent='Invalid operator token.';throw Error('Invalid operator token.')}throw Error((await r.json()).detail||'Request failed')}
+let user=null,setup=false
+sessionStorage.removeItem('ops')
+async function request(path,payload){
+ const r=await fetch('/api/'+path,{
+  method:payload?'POST':'GET',cache:'no-store',credentials:customer?'omit':'same-origin',
+  headers:{'Content-Type':'application/json','X-Relay':'desk'},
+  body:payload?JSON.stringify(payload):undefined
+ })
+ if(r.status===401&&user){user=null;location.replace('/');throw Error('Session ended')}
+ if(!r.ok)throw Error((await r.json()).detail||'Request failed')
  return r.json()
+}
+function api(path,body){
+ if(demo)return practice(path,body)
+ return request(path,body?{text:body}:undefined)
+}
+async function boot(){
+ if(customer)return refresh()
+ try{
+  const status=await request('session')
+  user=status.user;setup=status.setup
+  $('setupBox').hidden=!setup;$('token').required=setup
+  $('secret').autocomplete=setup?'new-password':'current-password'
+  $('submitLogin').textContent=setup?'Create first admin':'Sign in'
+  $('submitLogin').disabled=false
+ }catch(e){$('error').textContent='Unable to load sign-in. Refresh to retry.'}
+ refresh()
+}
+$('login').onsubmit=async e=>{
+ e.preventDefault()
+ $('preview').disabled=$('submitLogin').disabled=true
+ $('error').textContent=''
+ const payload={username:$('username').value.trim(),password:$('secret').value}
+ if(setup)payload.token=$('token').value.trim()
+ try{
+  user=await request(setup?'setup':'login',payload)
+  $('login').reset();await refresh()
+ }catch(err){$('error').textContent=err.message}
+ finally{$('preview').disabled=$('submitLogin').disabled=false}
+}
+$('exit').onclick=async()=>{
+ try{if(!demo)await request('logout',{});location.replace('/')}
+ catch(e){$('error').textContent='Sign out failed. Please retry.'}
+}
+async function teamList(){
+ const members=await request('team')
+ $('members').replaceChildren(...members.map(m=>{
+  const row=node('div','','bar')
+  row.append(node('b',m.username+' · '+m.role))
+  if(m.username!==user.username){
+   const action=m.enabled?'disable':'enable'
+   const b=node('button',m.enabled?'Disable':'Enable')
+   b.onclick=async()=>{
+    if(!confirm(b.textContent+' '+m.username+'?'))return
+    try{await request('team/'+encodeURIComponent(m.username)+'/'+action,{});await teamList()}
+    catch(e){$('feedback').textContent=e.message}
+   }
+   row.append(b)
+  }else row.append(node('small','You'))
+  return row
+ }))
+}
+$('account').onclick=async()=>{
+ $('accountTitle').textContent=user.username+' · '+user.role
+ $('feedback').textContent=''
+ $('teamBox').hidden=user.role!=='admin'
+ $('settings').showModal()
+ if(user.role==='admin')try{await teamList()}catch(e){$('feedback').textContent=e.message}
+}
+$('closeSettings').onclick=()=>$('settings').close()
+$('settings').onclose=()=>{$('passwordForm').reset();$('memberForm').reset()}
+$('passwordForm').onsubmit=async e=>{
+ e.preventDefault()
+ try{
+  await request('password',{current:$('current').value,replacement:$('replacement').value})
+  $('passwordForm').reset();$('feedback').textContent='Password updated. Other sessions ended.'
+ }catch(err){$('feedback').textContent=err.message}
+}
+$('memberForm').onsubmit=async e=>{
+ e.preventDefault()
+ try{
+  await request('team',{username:$('member').value,password:$('initial').value,role:$('role').value})
+  $('memberForm').reset();$('feedback').textContent='Account created.';await teamList()
+ }catch(err){$('feedback').textContent=err.message}
 }
 const icons=[
  'M3 4h18v13H9l-6 4z M7 9h10M7 13h6',
@@ -231,11 +345,11 @@ function draw(){
 async function refresh(){
  try{
  if(!customer){
- if(!demo&&!sessionStorage.ops){$('login').hidden=false;return}
+ if(!demo&&!user){$('login').hidden=false;return}
  const d=await api('ops');data=d.list
  $('login').hidden=true;$('dashboard').hidden=$('queue').hidden=false
  $('mode').textContent='● '+d.mode+(demo?' · local':' · live')
- $('exit').hidden=false
+ $('exit').hidden=false;$('account').hidden=demo
  document.body.classList.add('desk')
  $('heading').textContent=page
  $('rail').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',views[i]===page))
@@ -281,13 +395,11 @@ $('take').onclick=()=>act('ops/'+cid+'/'+(state==='Human'?'release':'take'),'cha
 $('compose').onsubmit=e=>{e.preventDefault();act(customer?'chat/'+cid:'ops/'+cid+'/reply',$('msg').value)}
 $('preview').onclick=()=>{
  page='Overview';chartKey='';reason='';demo=true;data=sampleDesk();cid=data[0].id
- $('notice').hidden=false;$('error').textContent='';$('token').value=''
+ $('notice').hidden=false;$('error').textContent='';$('login').reset()
  $('exit').textContent='Exit demo';refresh()
 }
-$('exit').onclick=()=>{sessionStorage.removeItem('ops');location.replace('/')}
-$('login').onsubmit=async e=>{e.preventDefault();$('preview').disabled=true;sessionStorage.ops=$('token').value;$('token').value='';$('error').textContent='';await refresh();$('preview').disabled=false}
 $('filter').onchange=$('search').oninput=()=>{draw();refresh()}
 $('clear').onclick=()=>navigate('Inbox')
 if(customer){document.body.className='customer';$('grid').style.display='block'}
-refresh();setInterval(()=>{if(!demo)refresh()},3500)
+boot();setInterval(()=>{if(!demo&&(user||customer))refresh()},3500)
 </script></html>

@@ -125,3 +125,76 @@ class Workflow(unittest.TestCase):
             self.assertFalse(self.send("tomorrow morning"))
             with self.assertRaises(app.HTTPException):
                 app.operate(self.cid, "reply", app.Message(text="Free delivery"))
+
+
+class Accounts(unittest.TestCase):
+    def setUp(self):
+        from fastapi.testclient import TestClient
+
+        app.db.execute("DELETE FROM staff")
+        app.sessions.clear()
+        app.attempts.clear()
+        token = patch.object(app, "OPS", "setup-test")
+        token.start()
+        self.addCleanup(token.stop)
+
+        def client():
+            return TestClient(app.app, base_url="https://testserver", headers={"X-Relay":"desk"})
+
+        self.owner, self.worker, self.other = client(), client(), client()
+        self.creds = dict(username="owner", password="sample-password")
+        self.initial = dict(**self.creds, token="setup-test")
+
+    def bootstrap(self):
+        r = self.owner.post("/api/setup", json=self.initial)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["role"], "admin")
+        for flag in ["Secure", "HttpOnly", "SameSite=strict"]:
+            self.assertIn(flag,r.headers["set-cookie"])
+
+    def test_setup_once(self):
+        self.assertTrue(self.owner.get("/api/session").json()["setup"])
+        self.assertEqual(self.owner.post("/api/setup", json=dict(self.initial,token="wrong")).status_code,403)
+        self.bootstrap()
+        self.assertFalse(self.worker.get("/api/session").json()["setup"])
+        self.assertEqual(self.worker.post("/api/setup",json=self.initial).status_code,409)
+        self.assertEqual(self.worker.get("/api/ops",headers={"X-Ops-Token":"setup-test"}).status_code,401)
+        self.assertEqual(self.owner.post("/api/team/owner/disable").status_code,409)
+
+    def test_permissions_and_revocation(self):
+        self.bootstrap()
+        creds=dict(self.creds,username="operator")
+        self.assertEqual(self.owner.post("/api/team",json=dict(**creds,role="operator")).status_code,200)
+        self.assertEqual(self.worker.post("/api/login",json=creds).status_code,200)
+        self.assertEqual(self.worker.get("/api/ops").status_code,200)
+        self.assertEqual(self.worker.get("/api/team").status_code,403)
+        self.assertEqual(self.worker.post("/api/team",json=dict(**creds,role="admin")).status_code,403)
+        self.assertEqual(self.worker.post("/api/team/owner/disable").status_code,403)
+        self.assertEqual(self.owner.post("/api/team/operator/disable").status_code,200)
+        self.assertEqual(self.worker.get("/api/ops").status_code,401)
+        self.assertEqual(self.worker.post("/api/login",json=creds).status_code,401)
+        self.assertEqual(self.owner.post("/api/team/operator/enable").status_code,200)
+        self.assertEqual(self.worker.get("/api/ops").status_code,401)
+
+    def test_session_lifecycle(self):
+        self.bootstrap()
+        self.other.post("/api/login",json=self.creds)
+        r=self.owner.post("/api/password",json=dict(current=self.creds["password"],replacement="another-password"))
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(self.other.get("/api/ops").status_code,401)
+        self.assertEqual(self.other.post("/api/login",json=self.creds).status_code,401)
+        self.assertEqual(self.owner.get("/api/ops").status_code,200)
+        self.assertEqual(self.owner.post("/api/logout").status_code,200)
+        self.assertEqual(self.owner.get("/api/ops").status_code,401)
+        self.assertEqual(self.owner.post("/api/login",json=dict(self.creds,password="another-password")).status_code,200)
+        for key,(name,_) in app.sessions.items():
+            app.sessions[key]=(name,0)
+        self.assertEqual(self.owner.get("/api/ops").status_code,401)
+
+    def test_request_protection(self):
+        self.owner.headers.clear()
+        self.assertEqual(self.owner.post("/api/setup",json=self.initial).status_code,403)
+        self.assertEqual(self.worker.post("/api/setup",json=self.initial,headers={"Sec-Fetch-Site":"cross-site"}).status_code,403)
+        for _ in range(8):
+            app.limit("owner")
+        self.assertEqual(self.worker.post("/api/login",json=self.creds).status_code,429)

@@ -2,7 +2,16 @@
 
 **[Open the live Relay NDR dashboard](https://relay-ndr-production.up.railway.app/)** · [Railway project dashboard](https://railway.com/project/5f37b67f-a780-493e-ad0a-a45aa9aba5cb) (project access required)
 
-The demo uses synthetic shipments. Sign in with your operator token.
+Choose **Explore the demo** to practice with synthetic shipments without signing in.
+
+## Staff access
+
+On a new database, choose a username (3–48 letters, digits, dots, underscores or hyphens), a unique password (12–128 characters) and enter the private OPS_TOKEN from Railway Variables. Click **Create first admin**. The setup token stops granting access once an account exists. Use your username and password for subsequent sign-ins.
+
+- **Operators** can review shipments, take over conversations, reply, resume automation and change their own password.
+- **Admins** also manage users through **Account**. Assign a role at creation, share the initial password privately, and have the recipient change it immediately. Disabling access terminates that user's sessions. Keep a second trusted admin for continuity. There is no self-service forgotten-password reset.
+- Staff records live in SQLite. Sessions use secure HTTP-only cookies, expire after eight hours and end on service restart. Use HTTPS or localhost for development. Keep one worker. Password changes sign out other sessions.
+- Desk clients must use session cookies. Send X-Relay: desk on POST requests. The old X-Ops-Token header no longer authenticates. Customer chat and evaluation routes are independent.
 
 FastAPI, SQLite and a browser chat. A local character-trigram nearest-neighbour model handles paraphrases. Deterministic rules extract delivery details, enforce confirmation and control TMS writes. No LLM or external AI credentials required. See [discovery](docs/discovery.md).
 
@@ -19,7 +28,7 @@ echo "$OPS_TOKEN"
 uvicorn app:app --no-access-log --workers 1
 ```
 
-Open http://127.0.0.1:8000 and sign in with the printed token. Select a shipment and open **Customer chat**. Try “kal shaam” or another eligible day, then “haan”. Verify the timeline and metrics. Test **Take over** on an open chat and send a desk reply. Use a fresh DATABASE path for a new demo. Without a TMS key, five synthetic shipments use simulated writes. Demo PIN 999999 is unserved.
+Open http://localhost:8000 and use the printed token for first-admin setup. Select a shipment and open **Customer chat**. Try “kal shaam” or another eligible day, then “haan”. Verify the timeline and metrics. Test **Take over** on an open chat and send a desk reply. Use a fresh DATABASE path for a new demo. Without a TMS key, five synthetic shipments use simulated writes. Demo PIN 999999 is unserved.
 
 ## Connect the sandbox and enable grading
 
@@ -45,7 +54,7 @@ A confirmed turn waits for the TMS. An empty messages array indicates silence. O
 ## Verify
 
 ```bash
-python -m unittest -v
+python -m pip install httpx\npython -m unittest -v
 python evaluate.py /path/to/sample_conversations.jsonl
 ```
 
@@ -59,4 +68,4 @@ The worker scans every open page, waits 120 seconds and repeats. The per-key lim
 
 ## Pilot limits
 
-Distribute the private customer link manually in this demo. Anyone with the link can access that conversation. No outbound WhatsApp or voice provider is connected. Treat SQLite as sensitive storage because it contains chat and address details. Use encrypted storage and a retention policy before handling real data. The desk has one shared token. Production needs individual accounts, audit controls, cross-shipment consent management and stronger free-text moderation. Language and address parsing are limited, especially with mixed scripts and nonstandard formats. Corrections use the existing city. Per-brand policies are future work.
+Distribute the private customer link manually in this demo. Anyone with the link can access that conversation. No outbound WhatsApp or voice provider is connected. Treat SQLite as sensitive storage because it contains chat and address details. Use encrypted storage and a retention policy before handling real data. Production still needs password recovery, audit controls, cross-shipment consent management and stronger free-text moderation. Language and address parsing are limited, especially with mixed scripts and nonstandard formats. Corrections use the existing city. Per-brand policies are future work.
