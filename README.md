@@ -69,3 +69,11 @@ The worker scans every open page, waits 120 seconds and repeats. The per-key lim
 ## Pilot limits
 
 Distribute the private customer link manually in this demo. Anyone with the link can access that conversation. No outbound WhatsApp or voice provider is connected. Treat SQLite as sensitive storage because it contains chat and address details. Use encrypted storage and a retention policy before handling real data. Production still needs password recovery, audit controls, cross-shipment consent management and stronger free-text moderation. Language and address parsing are limited, especially with mixed scripts and nonstandard formats. Corrections use the existing city. Per-brand policies are future work.
+
+## Analytics and downloads
+
+Open **Analytics** in the practice desk or a signed-in staff session. Filter by the inclusive opening dates in India time, brand and delivery exception. Select a daily bar to focus on that date. Reset restores all cases.
+
+The recovery rate divides accepted reattempt, address and payment changes by cases opened. It does not measure successful deliveries. Returns count towards resolution time but do not count as rescues. Reply rate counts conversations with at least one customer message. Estimated cost per rescue uses all agent and desk messages in the selection times INR_PER_MESSAGE, divided by rescues. The practice desk uses synthetic examples at INR 0.50 per message.
+
+CSV includes shipment identifiers and per-case metrics. Handle it as private operational data. The PDF is a visual summary grouped by brand, exception and opening day. Both files are generated locally from the current selection without conversation text or addresses.

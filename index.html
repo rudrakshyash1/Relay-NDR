@@ -77,6 +77,21 @@ h2{font-size:17px;margin:0 0 4px;letter-spacing:-.4px}
 #settings b{overflow-wrap:anywhere}
 #settings form b,#settings input{flex-basis:100%}
 #feedback:not(:empty){padding:12px;background:var(--tint);position:sticky;top:0}
+#controls{display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+#controls label{display:grid;flex:1 1 145px;font-size:12px;color:var(--sub);gap:5px;min-width:0}
+#controls select,#controls input{width:100%;color:var(--ink);font-size:14px}
+#numbers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));gap:12px}
+#numbers b{display:block;font-size:24px;letter-spacing:-.6px;overflow-wrap:anywhere}
+.reportBlock{margin-top:16px;overflow:auto}
+.reportBlock table{border-collapse:collapse;width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+.reportBlock td,.reportBlock th{text-align:right;padding:12px;border-bottom:1px solid var(--line);font-size:13px}
+.reportBlock th{color:var(--sub);font-weight:600}
+.reportBlock tr>*:first-child{text-align:left;padding-left:0}
+#daily{max-height:320px;overflow:auto}
+#daily button{display:grid;grid-template-columns:86px 1fr auto;font-variant-numeric:tabular-nums}
+#daily .track{height:14px;background:var(--line)}
+#daily i{height:100%;display:block;border-radius:6px;background:#16ad88}
+@media(max-width:850px){.desk #rail{flex-wrap:wrap}#rail button{padding:7px;font-size:12px}#numbers{grid-template-columns:repeat(2,minmax(0,1fr))}#numbers .card{padding:10px}#numbers b{font-size:20px}}
 </style>
 <nav id="rail" aria-label="Workspace"><strong><i>↗</i> Relay</strong><small>WORKSPACE</small></nav><header><i>↗</i><strong>Relay</strong> / Delivery recovery <span id="mode"></span><button hidden id="account">Account</button><button id="theme"></button><button hidden id="exit">Sign out</button></header>
 <main>
@@ -121,6 +136,28 @@ h2{font-size:17px;margin:0 0 4px;letter-spacing:-.4px}
 <p id="notice" hidden>Sample metrics and shipments. Try Take over, send a reply, then resume the agent. Leaving the demo clears your changes.</p>
 <div id="error" role="alert"></div>
 <div id="dashboard" hidden><h1 id="heading">Overview</h1>
+<div id="analytics" hidden>
+<div class="card" id="controls">
+<label>Opened from<input type="date" id="startDay"></label>
+<label>Through<input type="date" id="endDay"></label>
+<label>Brand<select id="brand"></select></label>
+<label>Exception<select id="exception"></select></label>
+<button id="resetReport">Reset</button>
+<button id="csv">↓ CSV</button><button class="primary" id="pdf">↓ PDF</button>
+</div>
+<p id="scope" role="status" class="muted"></p>
+<div id="results">
+<div id="numbers"></div>
+<div class="card reportBlock">
+<h2>Daily recovery</h2>
+<p class="muted">By opening date in India. Green shows rescued cases, grey shows all other cases. Select a day to filter.</p>
+<div id="daily"></div>
+</div>
+<div class="card reportBlock"><h2>Brand performance</h2><div id="brands"></div></div>
+<div class="card reportBlock"><h2>Delivery exceptions</h2><div id="reasons"></div></div>
+<p class="muted">Rescued means a reattempt, address correction or payment change was accepted. It does not confirm delivery. Resolution includes returns. Cost estimates cover outgoing messages only. CSV contains shipment rows. PDF contains grouped totals.</p>
+</div>
+</div>
 <div id="overview">
 <section id="stats"></section>
 <div id="plots">
@@ -149,13 +186,20 @@ function sampleDesk(){
  ['Mamaearth','ADDRESS_INCOMPLETE','Resolved','en','Please confirm the updated address.','Yes, confirmed.','Address updated.']
  ]
  return cases.map(([brand,reason,state,lang,opening,reply,end],i)=>({
+  created:Date.now()/1000-3600+i*300-i*86400,
+  ended:state==='Resolved'?Date.now()/1000-3480+i*300-i*86400:null,
+  outcome:i===2?'reattempt':i===4?'address':null,rescued:state==='Resolved',replied:true,
+  get sent(){return this.events.filter(e=>['Agent','Desk'].includes(e.role)).length},
   id:'sample'+i,awb:'DEMO100'+i,brand,reason,state,lang,
   events:[['Agent',opening],['Customer',reply],['Event',end]].filter(pair=>pair[1])
-   .map(([role,text],j)=>({role,text,at:Date.now()/1000-3600+i*300+j*60}))
+   .map(([role,text],j)=>({role,text,at:Date.now()/1000-3600+i*300-i*86400+j*60}))
  }))
 }
 function practice(path,body){
- if(path==='ops')return {list:data,mode:'Practice',metrics:[data.length,2,'40%','2 min','₹1.25']}
+ if(path==='ops'){
+  const m=summarize(data,0.5)
+  return {list:data,mode:'Practice',price:0.5,metrics:[m.total,m.resolved,m.rate,m.median,m.cost]}
+ }
  const [,id,action]=path.split('/')
  const item=data.find(x=>x.id===id)
  if(!item)throw Error('Select a sample shipment.')
@@ -281,10 +325,183 @@ function navigate(view,status='',exception='',id=''){
  $('msg').value='';$('panel').hidden=true
  refresh();window.scrollTo(0,0)
 }
-const views=['Overview','Inbox','Handoffs']
+const dayIST=seconds=>new Date((seconds+19800)*1000).toISOString().slice(0,10)
+const percent=(n,d)=>d?(100*n/d).toFixed(1)+'%':'—'
+function summarize(rows,price){
+ const times=rows.filter(x=>x.ended!=null).map(x=>(x.ended-x.created)/60).sort((a,b)=>a-b)
+ const n=times.length, mid=Math.floor(n/2)
+ const median=n?(times[mid]+times[Math.floor((n-1)/2)])/2:null
+ const rescued=rows.filter(x=>x.rescued).length
+ const sent=rows.reduce((sum,x)=>sum+x.sent,0)
+ return {total:rows.length,rescued,resolved:n,rate:percent(rescued,rows.length),
+  returns:rows.filter(x=>x.outcome==='rto').length,
+  human:rows.filter(x=>x.state==='Human').length,
+  replies:percent(rows.filter(x=>x.replied).length,rows.length),
+  median:n?median.toFixed(1)+' min':'—',sent,
+  cost:rescued?'₹'+(sent*price/rescued).toFixed(2):'—'}
+}
+function grouped(rows,key,price){
+ const groups=new Map()
+ for(const x of rows){
+  if(!groups.has(x[key]))groups.set(x[key],[])
+  groups.get(x[key]).push(x)
+ }
+ return Array.from(groups,([name,items])=>[name,summarize(items,price)])
+  .sort(([a,x],[b,y])=>key==='day'?b.localeCompare(a):y.total-x.total||a.localeCompare(b))
+}
+function csvCell(v){
+ let s=String(v??'')
+ if(typeof v==='string'&&/^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/.test(s))s="'"+s
+ return '"'+s.replaceAll('"','""')+'"'
+}
+function csvReport(r){
+ const lines=[['Mode','Opened (IST)','AWB','Brand','Exception','Status','Outcome','Rescued','Customer replied','Outgoing messages','Estimated cost INR','Resolution minutes']]
+ for(const x of r.rows)lines.push([r.mode,x.day,x.awb,x.brand,x.reason,x.state,x.outcome,x.rescued,x.replied,x.sent,(x.sent*r.price).toFixed(2),x.ended==null?'':((x.ended-x.created)/60).toFixed(2)])
+ return '\ufeff'+lines.map(row=>row.map(csvCell).join(',')).join('\r\n')
+}
+
+let report, reportKey='',reportMode,price
+function options(id,values,label){
+ const select=$(id),previous=select.value
+ select.replaceChildren(new Option(label,''),...Array.from(new Set(values)).sort().map(x=>new Option(x.replaceAll('_',' '),x)))
+ if(values.includes(previous))select.value=previous
+}
+const headings=['Cases','Resolved','Rescued','Recovery','Returns','Median time']
+const cells=([name,m])=>[name.replaceAll('_',' '),m.total,m.resolved,m.rescued,m.rate,m.returns,m.median]
+function table(id,title,groups){
+ const t=node('table','')
+ for(const [i,values] of [[title,...headings],...groups.map(cells)].entries()){
+  const tr=node('tr','')
+  for(const value of values)tr.append(node(i?'td':'th',value))
+  t.append(tr)
+ }
+ $(id).replaceChildren(t)
+}
+function renderReport(){
+ const start=$('startDay').value,end=$('endDay').value,brand=$('brand').value,exception=$('exception').value
+ const invalid=start&&end&&start>end
+ const rows=data.map(x=>({...x,day:dayIST(x.created)})).filter(x=>
+  (!start||x.day>=start)&&(!end||x.day<=end)&&(!brand||x.brand===brand)&&(!exception||x.reason===exception))
+ const scope=[reportMode,(start||'Beginning')+' to '+(end||'today')+' IST',brand||'All brands',exception||'All exceptions'].join(' · ')
+ $('scope').textContent=invalid?'Choose an end date on or after the start date.':!rows.length?'No matching shipments. Change your filters.':scope+' · '+rows.length+' cases'
+ $('results').hidden=$('csv').disabled=$('pdf').disabled=!rows.length
+ report=null
+ if(!rows.length)return
+ const m=summarize(rows,price)
+ const kpis=[['Cases',m.total],['Recovery rate',m.rate],['Rescued',m.rescued],['Resolved',m.resolved],['Returns',m.returns],['Awaiting staff',m.human],['Reply rate',m.replies],['Median time',m.median],['Outgoing messages',m.sent],['Est. cost / rescue',m.cost]]
+ const days=grouped(rows,'day',price),brands=grouped(rows,'brand',price),reasons=grouped(rows,'reason',price)
+ report={mode:reportMode,scope,rows,price,kpis,days,brands,reasons}
+ $('numbers').replaceChildren(...kpis.map(([label,value])=>{
+  const card=node('div','','card');card.append(node('span',label,'muted'),node('b',value));return card
+ }))
+ const max=days.reduce((n,[,a])=>Math.max(n,a.total),1)
+ $('daily').replaceChildren(...days.map(([day,a])=>{
+  const b=node('button',day,'chart'),space=node('div',''),track=node('div','','track'),fill=node('i','')
+  track.style.width=100*a.total/max+'%';fill.style.width=a.rate
+  track.append(fill);space.append(track);b.append(space,node('b',a.rescued+' / '+a.total+' · '+a.rate))
+  b.onclick=()=>{$('startDay').value=$('endDay').value=day;renderReport()}
+  return b
+ }))
+ table('brands','Brand',brands);table('reasons','Exception',reasons)
+}
+function updateReport(d){
+ const key=JSON.stringify([data,d.mode,d.price])
+ if(reportKey===key)return
+ reportKey=key;reportMode=d.mode;price=d.price
+ options('brand',data.map(x=>x.brand),'All brands')
+ options('exception',data.map(x=>x.reason),'All exceptions')
+ renderReport()
+}
+for(const id of ['startDay','endDay','brand','exception'])$(id).onchange=renderReport
+$('resetReport').onclick=()=>{
+ for(const id of ['startDay','endDay','brand','exception'])$(id).value=''
+ renderReport()
+}
+function download(blob,ext){
+ const a=node('a','')
+ a.href=URL.createObjectURL(blob);a.download='Relay-'+report.mode+'-'+dayIST(Date.now()/1000)+'.'+ext
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+$('csv').onclick=()=>download(new Blob([csvReport(report)],{type:'text/csv;charset=utf-8'}),'csv')
+$('pdf').onclick=()=>download(pdfReport(report),'pdf')
+
+// Render locally so the report never leaves the browser. JPEG pages preserve Unicode labels.
+function packPDF(images){
+ const parts=[],offsets=[0],encode=new TextEncoder()
+ let size=0
+ function add(value){
+  const bytes=typeof value==='string'?encode.encode(value):value
+  parts.push(bytes);size+=bytes.length
+ }
+ function obj(n,body){offsets[n]=size;add(n+' 0 obj\n'+body+'\n')}
+ add('%PDF-1.4\n')
+ obj(1,'<< /Type /Catalog /Pages 2 0 R >>\nendobj')
+ obj(2,'<< /Type /Pages /Count '+images.length+' /Kids ['+images.map((_,i)=>(3+i*3)+' 0 R').join(' ')+'] >>\nendobj')
+ images.forEach((img,i)=>{
+  const n=3+i*3,cmd='q 595 0 0 842 0 0 cm /Sheet Do Q\n'
+  obj(n,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Sheet '+(n+1)+' 0 R >> >> /Contents '+(n+2)+' 0 R >>\nendobj')
+  obj(n+1,'<< /Type /XObject /Subtype /Image /Width 1190 /Height 1684 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+img.length+' >>\nstream')
+  add(img);add('\nendstream\nendobj\n')
+  obj(n+2,'<< /Length '+cmd.length+' >>\nstream\n'+cmd+'endstream\nendobj')
+ })
+ const start=size
+ add('xref\n0 '+offsets.length+'\n0000000000 65535 f \n')
+ for(const offset of offsets.slice(1))add(String(offset).padStart(10,'0')+' 00000 n \n')
+ add('trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+start+'\n%%EOF')
+ return new Blob(parts,{type:'application/pdf'})
+}
+function pdfReport(r){
+ const canvas=node('canvas',''),pages=[]
+ canvas.width=1190;canvas.height=1684
+ const ctx=canvas.getContext('2d')
+ let y
+ const ink='#10333a',green='#08785f'
+ function label(value,x,top,size=21,color=ink,width=1030,bold=false){
+  ctx.fillStyle=color;ctx.font=(bold?'bold ':'')+size+'px sans-serif'
+  ctx.fillText(String(value).replaceAll('₹','INR '),x,top,width)
+ }
+ function finish(){
+  pages.push(Uint8Array.from(atob(canvas.toDataURL('image/jpeg',0.93).split(',')[1]),c=>c.charCodeAt(0)))
+ }
+ function page(){
+  ctx.fillStyle='white';ctx.fillRect(0,0,1190,1684)
+  ctx.fillStyle=ink;ctx.fillRect(0,0,1190,165)
+  label('Relay   /   Delivery recovery',70,73,38,'white',1040,true)
+  label(r.scope,70,126,22,'#a5f3ce')
+  label('Accepted recovery actions do not confirm delivery. Resolved cases include returns.',70,1580,20)
+  label('Costs use INR '+r.price+' per outgoing message. Generated '+dayIST(Date.now()/1000)+' IST',70,1620,19,green,905)
+  label('Page '+(pages.length+1),1010,1620,19)
+  y=210
+ }
+ page()
+ r.kpis.forEach(([name,value],i)=>{
+  const x=70+(i%5)*212,top=210+Math.floor(i/5)*115
+  label(name,x,top,19,green,192)
+  label(value,x,top+48,32,ink,192,true)
+ })
+ y=465
+ for(const [title,groups] of [['Brand',r.brands],['Exception',r.reasons],['Opening day',r.days]]){
+  function line(values,head=false){
+   const xs=[80,385,495,625,755,900,1010,1125]
+   ctx.fillStyle=head?'#cfede4':'#f2f6f7';ctx.fillRect(70,y-31,1050,45)
+   values.forEach((v,i)=>label(v,xs[i],y,20,ink,xs[i+1]-16,head))
+   y+=49
+  }
+  for(const [i,group] of groups.entries()){
+   const next=y+(i?0:49)>1525
+   if(next){finish();page()}
+   if(!i||next)line([title,...headings],true)
+   line(cells(group))
+  }
+  y+=36
+ }
+ finish();return packPDF(pages)
+}
+
+const views=['Overview','Inbox','Handoffs','Analytics']
 views.forEach((view,i)=>{
  const b=node('button',view)
- b.prepend(icon(['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',icons[0],'M12 3a4 4 0 1 0 .01 0M4 21a8 7 0 0 1 16 0'][i]))
+ b.prepend(icon(['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',icons[0],'M12 3a4 4 0 1 0 .01 0M4 21a8 7 0 0 1 16 0','M3 3v18h18M8 16v-5M13 16V5M18 16V8'][i]))
  b.onclick=()=>navigate(view,i===2?'Human':'')
  $('rail').append(b)
 })
@@ -354,10 +571,12 @@ async function refresh(){
  $('heading').textContent=page
  $('rail').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',views[i]===page))
  $('overview').hidden=page!=='Overview'
- $('grid').hidden=page==='Overview'
+ $('analytics').hidden=page!=='Analytics'
+ $('grid').hidden=page==='Overview'||page==='Analytics'
  $('filter').disabled=page==='Handoffs'
  $('clear').hidden=!reason
  $('clear').textContent=reason.replaceAll('_',' ')+' ×'
+ if(page==='Analytics'){updateReport(d);return}
  if(page==='Overview'){charts(d.metrics);return}
  draw()
  }

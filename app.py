@@ -475,19 +475,27 @@ def access(name:str,action:Literal["enable","disable"],user=Depends(admin)):
     return {"ok":True}
 
 
+def shipment_summary(c):
+    # Only non-conversational fields are needed for analytics.
+    outcome = c.get("outcome")
+    return dict(
+        **{k: c[k] for k in ("id", "brand", "awb", "reason", "lang", "state", "created")},
+        ended=c.get("ended"),
+        outcome=outcome,
+        rescued=outcome in ("address", "payment-mode", "reattempt"),
+        replied=any(e["role"] == "Customer" for e in c["events"]),
+        sent=sum(e["role"] in ("Agent", "Desk") for e in c["events"]),
+    )
+
+
 @app.get("/api/ops", dependencies=[Depends(auth)])
 def desk():
-    data = [c for c in rows() if c["tenant"] == digest(KEY)]
+    data = [shipment_summary(c) for c in rows() if c["tenant"] == digest(KEY)]
     durations = [c["ended"] - c["created"] for c in data if c.get("ended")]
-    rescued = sum(
-        c.get("outcome") in ("address", "payment-mode", "reattempt") for c in data
-    )
-    sent = sum(e["role"] in ["Agent", "Desk"] for c in data for e in c["events"])
-    cost = (
-        round(float(os.getenv("INR_PER_MESSAGE", "0.50")) * sent / rescued, 2)
-        if rescued
-        else None
-    )
+    rescued = sum(c["rescued"] for c in data)
+    sent = sum(c["sent"] for c in data)
+    price = float(os.getenv("INR_PER_MESSAGE", "0.50"))
+    cost = round(price * sent / rescued, 2) if rescued else None
     return dict(
         mode="Sandbox" if KEY else "Demo",
         metrics=[
@@ -499,10 +507,8 @@ def desk():
             else "—",
             "₹" + str(cost) if cost != None else "—",
         ],
-        list=[
-            {k: c[k] for k in ("id", "brand", "awb", "reason", "lang", "state")}
-            for c in data
-        ],
+        price=price,
+        list=data,
     )
 
 

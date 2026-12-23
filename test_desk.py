@@ -198,3 +198,21 @@ class Accounts(unittest.TestCase):
         for _ in range(8):
             app.limit("owner")
         self.assertEqual(self.worker.post("/api/login",json=self.creds).status_code,429)
+
+
+class Analytics(unittest.TestCase):
+    def test_shipment_summary(self):
+        record = dict(id="x", brand="Sample", awb="A", reason="ADDRESS", lang="en",
+                      state="Resolved", created=100, ended=220, outcome="address",
+                      events=[dict(role=r, text="private") for r in
+                              ("Agent", "Customer", "Desk", "Event")])
+        row = app.shipment_summary(record)
+        self.assertTrue(row["rescued"])
+        self.assertTrue(row["replied"])
+        self.assertEqual(row["sent"], 2)
+        self.assertNotIn("private", str(row))
+        record.update(outcome="rto", events=[])
+        row = app.shipment_summary(record)
+        self.assertFalse(row["rescued"])
+        self.assertFalse(row["replied"])
+        self.assertEqual(row["sent"], 0)
