@@ -99,6 +99,23 @@ h2{font-size:17px;margin:0 0 4px;letter-spacing:-.4px}
 #assist button{padding:5px 10px;font-size:12px}
 .tone{display:inline-block;font-size:12px;font-weight:600;border-radius:12px;padding:2px 9px;color:var(--sub);background:var(--track)}
 .Negative{background:#ffe1dd;color:#9b3122}.Positive{background:#cff5e4;color:#126044}.Mixed{background:#ffebc7;color:#784300}
+.riskNote{background:var(--tint);padding:16px 20px;border-radius:14px;font-size:13px}
+#riskLayout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr);gap:18px;align-items:start}
+.riskHeader,.riskItem{display:flex;align-items:center;flex-wrap:wrap;gap:10px;justify-content:space-between}
+.riskItem{padding:18px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.riskItem:last-child{padding-bottom:0}
+.riskItem p,#forecast p{margin:0;width:100%}
+.riskItem .track{height:7px;overflow:hidden}
+.riskItem .track i{display:block;height:100%;border-radius:8px;background:#159974}
+.riskItem .track .High{background:#df655b}.riskItem .track .Medium{background:#d89526}
+.riskItem button,#scenario button{font-size:13px;padding:7px 10px}
+#scenario label{display:block;margin:14px 0;font-weight:500}
+#scenario select{display:block;width:100%;margin-top:6px}
+#scenario input{accent-color:var(--accent)}
+#forecast{background:var(--bg);border-radius:12px;padding:16px;margin:16px 0}
+#forecast strong{font-size:26px;display:block;margin-bottom:6px}
+#riskDetails{margin-top:16px}#riskDetails summary{cursor:pointer;font-weight:600}
+@media(max-width:1050px){#riskLayout{grid-template-columns:1fr}#riskRows{max-height:55vh;overflow:auto}}
 </style>
 <nav id="rail" aria-label="Workspace"><strong><i>↗</i> Relay</strong><small>WORKSPACE</small></nav><header><i>↗</i><strong>Relay</strong> / Delivery recovery <span id="mode"></span><button hidden id="account">Account</button><button id="theme"></button><button hidden id="exit">Sign out</button></header>
 <main>
@@ -143,6 +160,32 @@ h2{font-size:17px;margin:0 0 4px;letter-spacing:-.4px}
 <p id="notice" hidden>Sample data. Open Handoffs to try AI assist and edit a suggested reply. Leaving the demo clears your changes.</p>
 <div id="error" role="alert"></div>
 <div id="dashboard" hidden><h1 id="heading">Overview</h1>
+<div id="riskPage" hidden>
+<p class="riskNote"><b>Experimental · synthetic training data</b><br>Scores estimate how difficult the next attempt may be in a simulation. They are not verified delivery probabilities. Review each case before acting.</p>
+<div id="riskLayout">
+<div>
+<div class="card">
+<div class="riskHeader"><h2>Retry queue</h2><select id="riskFilter" aria-label="Filter risk band"><option value="">All levels</option><option>High</option><option>Medium</option><option>Low</option></select></div>
+<p id="riskCounts" class="muted"></p>
+<div id="riskRows"></div>
+</div>
+</div>
+<div class="card" id="scenario">
+<h2>Before dispatch</h2>
+<p class="muted">Test a first attempt or retry. These settings won’t change any shipment.</p>
+<label>Attempt<select id="attempt"><option value="first">First delivery</option><option value="retry">Retry</option></select></label>
+<label>Known issue<select id="issue"><option value="other">No known issue</option><option value="address">Address incomplete</option><option value="availability">Customer unavailable</option><option value="cash">Cash unavailable</option><option value="refusal">Customer declined</option></select></label>
+<label><input type="checkbox" id="silent"> No response to outreach</label>
+<label id="ageField" hidden><input type="checkbox" id="aged"> Case open for at least 24 hours</label>
+<div id="forecast" aria-live="polite"></div>
+<button id="resetRisk">Reset scenario</button>
+</div>
+</div>
+<details class="card" id="riskDetails"><summary>How these scores work</summary>
+<p>A logistic regression model trained on 8,000 simulated records scores the next attempt from 0 to 100. Higher scores indicate more risk in the simulation. Low is under 35, medium is 35–64 and high is 65 or above.</p>
+<p>Only open and human-handled cases are ranked. The model uses the recorded delivery exception, previous failure, whether the customer replied and whether the case has been open for 24 hours. Age starts when Relay opens the case. Scores do not use customer names, addresses or chat text.</p>
+<p>Actual delivery outcomes are unavailable. Simulated scores should not determine service eligibility or trigger automatic retries.</p></details>
+</div>
 <div id="analytics" hidden>
 <div class="card" id="controls">
 <label>Opened from<input type="date" id="startDay"></label>
@@ -505,10 +548,74 @@ function pdfReport(r){
  finish();return packPDF(pages)
 }
 
-const views=['Overview','Inbox','Handoffs','Analytics']
+const riskWeights={"bias": -1.662352, "previous": 0.212418, "address": 1.574503, "availability": 0.514595, "cash": 0.987713, "refusal": 2.163456, "silent": 0.760611, "aged": 0.672091}
+const riskReasons={
+ ADDRESS_INCOMPLETE:'address',ADDRESS_ISSUE:'address',
+ CUSTOMER_UNAVAILABLE:'availability',CUSTOMER_NOT_REACHABLE:'availability',
+ COD_NOT_READY:'cash',CUSTOMER_REFUSED:'refusal'
+}
+const preventive={
+ address:'Verify the missing address details before dispatch.',
+ availability:'Confirm a delivery window when the customer will be available.',
+ cash:'Check payment readiness and explain the available payment options.',
+ refusal:'Review the refusal. Do not dispatch without renewed customer consent.',
+ other:'Review the delivery instructions before dispatch.'
+}
+function riskScore(issue,previous,silent,aged){
+ const w=riskWeights
+ const logit=w.bias+(previous?w.previous:0)+(Object.hasOwn(preventive,issue)&&issue!=='other'?w[issue]:0)
+  +(silent?w.silent:0)+(previous&&aged?w.aged:0)
+ const score=Math.round(100/(1+Math.exp(-logit)))
+ const band=score>=65?'High':score>=35?'Medium':'Low'
+ const advice=issue==='refusal'?preventive.refusal:
+  (silent?'Check contact permissions before following up. ':'')+
+  (preventive[issue]||preventive.other)
+ return {score,band,advice:advice.trim()}
+}
+function rankRetries(rows,now){
+ return rows.filter(x=>['Open','Human'].includes(x.state)&&!x.ended&&!x.outcome).map(x=>{
+  const issue=riskReasons[x.reason]||'other',aged=now-x.created>=86400
+  const facts=[x.reason.replaceAll('_',' ').toLowerCase(),x.replied?'Replied':'No reply',aged?'Open ≥ 24 h':'Open < 24 h']
+  return {x,facts,...riskScore(issue,true,!x.replied,aged)}
+ }).sort((a,b)=>b.score-a.score||a.x.created-b.x.created)
+}
+let riskKey=''
+function renderRisk(){
+ const ranked=rankRetries(data,Date.now()/1000),filter=$('riskFilter').value
+ const key=JSON.stringify([ranked,filter])
+ if(key===riskKey)return
+ riskKey=key
+ $('riskCounts').textContent=['High','Medium','Low'].map(b=>b+' '+ranked.filter(r=>r.band===b).length).join('   ·   ')
+ const shown=ranked.filter(r=>!filter||r.band===filter)
+ $('riskRows').replaceChildren(...shown.map(({x,facts,score,band,advice})=>{
+  const row=node('div','','riskItem'),track=node('div','','track'),fill=node('i','',band)
+  fill.style.width=score+'%';track.append(fill)
+  const badge=node('span',band+' · '+score+'/100','tone '+({High:'Negative',Medium:'Mixed',Low:'Positive'})[band])
+  const open=node('button','Review case →')
+  open.onclick=()=>navigate('Inbox','','',x.id)
+  row.append(node('b',x.brand+' · '+x.awb),badge,track,node('p',facts.join(' · '),'muted'),node('p',advice),open)
+  return row
+ }))
+ if(!shown.length)$('riskRows').append(node('p',ranked.length?'No cases at this level.':'No active cases to score. Try a scenario before dispatch.','muted'))
+}
+function forecast(){
+ const previous=$('attempt').value==='retry'
+ $('ageField').hidden=!previous
+ if(!previous)$('aged').checked=false
+ const {score,band,advice}=riskScore($('issue').value,previous,$('silent').checked,$('aged').checked)
+ $('forecast').replaceChildren(node('strong',score+'/100 · '+band),node('p',advice))
+}
+for(const id of ['attempt','issue','silent','aged'])$(id).onchange=forecast
+$('riskFilter').onchange=renderRisk
+$('resetRisk').onclick=()=>{
+ $('attempt').value='first';$('issue').value='other';$('silent').checked=$('aged').checked=false;forecast()
+}
+forecast()
+
+const views=['Overview','Inbox','Handoffs','Analytics','Delivery risk']
 views.forEach((view,i)=>{
  const b=node('button',view)
- b.prepend(icon(['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',icons[0],'M12 3a4 4 0 1 0 .01 0M4 21a8 7 0 0 1 16 0','M3 3v18h18M8 16v-5M13 16V5M18 16V8'][i]))
+ b.prepend(icon(['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',icons[0],'M12 3a4 4 0 1 0 .01 0M4 21a8 7 0 0 1 16 0','M3 3v18h18M8 16v-5M13 16V5M18 16V8','M12 3L2 21h20L12 3M12 10v4M12 17v.2'][i]))
  b.onclick=()=>navigate(view,i===2?'Human':'')
  $('rail').append(b)
 })
@@ -691,10 +798,12 @@ async function refresh(){
  $('rail').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',views[i]===page))
  $('overview').hidden=page!=='Overview'
  $('analytics').hidden=page!=='Analytics'
- $('grid').hidden=page==='Overview'||page==='Analytics'
+ $('riskPage').hidden=page!=='Delivery risk'
+ $('grid').hidden=!['Inbox','Handoffs'].includes(page)
  $('filter').disabled=page==='Handoffs'
  $('clear').hidden=!reason
  $('clear').textContent=reason.replaceAll('_',' ')+' ×'
+ if(page==='Delivery risk'){renderRisk();return}
  if(page==='Analytics'){updateReport(d);return}
  if(page==='Overview'){charts(d.metrics);return}
  draw()

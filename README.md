@@ -87,3 +87,13 @@ A small browser classifier matches words and phrases to examples using character
 For English conversations, **Check with device AI** appears only if the browser reports an already available on-device Prompt API model. This optional check classifies the latest customer message separately. Only an allowed tone label is displayed. There are no cloud AI requests, model downloads or API keys required. Neither tone estimates nor suggested drafts are written to the server unless an operator sends a reply.
 
 Run the local assistant tests with `node --test test_assist.cjs` (Node 20+). The optional model interface is simulated in tests.
+
+## Delivery risk · experimental
+
+Open **Explore the demo → Delivery risk**. The retry queue ranks open and human-handled cases by an illustrative next-attempt risk score. Filter by level or choose **Review case** to read the conversation. The **Before dispatch** simulator lets you vary the known issue, attempt type, response and case age without modifying any shipment. It works offline once the desk is loaded. No scoring action contacts a customer or updates the TMS.
+
+The open non-delivery feed has no final delivery outcomes. The model is logistic regression fitted to **synthetic** failure labels from independent, assumed failure channels in train_risk.py. Inputs are previous failure, an exception category, absent customer response and case age of at least 24 hours. Age starts at case creation. Open cases are treated as retries. A score of 65 or more is high, 35–64 medium, otherwise low. These are illustrative bands, not validated operational thresholds.
+
+Run `python train_risk.py` to reproduce the weights and compare against a constant training-prevalence baseline. The fixed 8,000/2,000 synthetic train/test split produced Brier scores of 0.2152 for the model and 0.2501 for the baseline (lower is better). This checks synthetic behavior only. Use `python train_risk.py --write` to regenerate the embedded coefficients and `node --test test_risk.cjs` to test the UI logic. No Python ML package is needed at runtime.
+
+Before business use, collect timestamped pre-attempt features and actual next-attempt outcomes, separate training and evaluation by time and shipment, and evaluate calibration and error rates on unseen real deliveries. Do not use the example scores to deny service.
