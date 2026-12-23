@@ -95,7 +95,8 @@ class Channel:
 
     def sql(self, query, params=()):
         with self.guard:
-            return self.db.execute(query, params).fetchall()
+            cursor = self.db.execute(query, params)
+            return cursor.fetchall() if cursor.description else []
 
     def link(self, cid):
         rows = self.sql("SELECT number,last_at FROM wa_links WHERE cid=? AND number IS NOT NULL", (cid,))
@@ -113,7 +114,8 @@ class Channel:
             if self.sql("SELECT 1 FROM wa_links WHERE (cid=? OR sender=?) AND number IS NOT NULL", (cid,sender)):
                 raise HTTPException(409, "Disconnect the existing WhatsApp chat first.")
             code = secrets.token_hex(8)
-            self.sql("INSERT OR REPLACE INTO wa_links(cid,sender,code,expires) VALUES(?,?,?,?)",
+            self.sql("DELETE FROM wa_links WHERE number IS NULL AND (cid=? OR sender=?)", (cid,sender))
+            self.sql("INSERT INTO wa_links(cid,sender,code,expires) VALUES(?,?,?,?)",
                      (cid, sender, fingerprint(code), int(time.time())+600))
             return {"code":"JOIN "+code}
 
@@ -140,7 +142,7 @@ class Channel:
         except (OSError, ValueError, KeyError, TypeError, IndexError, http.client.HTTPException):
             mid = None
         if mid:
-            self.sql("INSERT OR IGNORE INTO wa_out VALUES(?,?,?)", (mid,c["id"],"accepted"))
+            self.sql("INSERT INTO wa_out(mid,cid,status) VALUES(?,?,?) ON CONFLICT(mid) DO NOTHING", (mid,c["id"],"accepted"))
         self.log(c, "Event", "WhatsApp · accepted" if mid else "WhatsApp · send failed or unconfirmed")
         self.save(c)
         return bool(mid)
@@ -243,5 +245,5 @@ class Channel:
             except (ValueError, TypeError, AttributeError, OverflowError):
                 raise HTTPException(400)
             for row in events:
-                self.sql("INSERT OR IGNORE INTO wa_inbox VALUES(?,?,?,?,'new')",row)
+                self.sql("INSERT INTO wa_inbox(mid,number,stamp,body,state) VALUES(?,?,?,?,'new') ON CONFLICT(mid) DO NOTHING",row)
             return {"ok":True}

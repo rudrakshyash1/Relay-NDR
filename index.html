@@ -154,6 +154,7 @@ h2{font-size:17px;margin:0 0 4px;letter-spacing:-.4px}
 <button>Update password</button>
 </form>
 <div id="teamBox" hidden>
+<details class="card"><summary>System health</summary><p id="systemInfo" class="muted"></p><button type="button" id="checkHealth">Refresh health</button></details>
 <form id="memberForm">
 <b>Add team member</b>
 <input id="member" aria-label="New username" required pattern="[A-Za-z0-9._\-]{3,48}" autocomplete="off" placeholder="Username · 3–48 characters">
@@ -354,12 +355,25 @@ async function teamList(){
   return row
  }))
 }
+$('checkHealth').onclick=async()=>{
+ try{
+  const s=await request('system')
+  $('systemInfo').replaceChildren(...[
+   s.database+' · '+s.status+' · up '+s.uptime_minutes+' min',
+   'Workers: '+s.workers.join(', '),
+   'Daily snapshot: '+s.snapshot,
+   s.requests+' requests · '+s.server_errors+' server errors · '+s.worker_errors+' worker errors',
+   s.chats+' chats · '+s.imported+' records imported at migration',
+   'WhatsApp: '+s.pending+' queued · '+s.uncertain+' to review'
+  ].map(t=>node('p',t)))
+ }catch(e){$('systemInfo').textContent=e.message}
+}
 $('account').onclick=async()=>{
  $('accountTitle').textContent=user.username+' · '+user.role
  $('feedback').textContent=''
  $('teamBox').hidden=user.role!=='admin'
  $('settings').showModal()
- if(user.role==='admin')try{await teamList()}catch(e){$('feedback').textContent=e.message}
+ if(user.role==='admin')try{await Promise.all([teamList(),$('checkHealth').onclick()])}catch(e){$('feedback').textContent=e.message}
 }
 $('closeSettings').onclick=()=>$('settings').close()
 $('settings').onclose=()=>{$('passwordForm').reset();$('memberForm').reset()}

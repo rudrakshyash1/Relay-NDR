@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 import agent
 import whatsapp
+import storage
 import tms
 
 os.umask(0o077)
@@ -28,7 +29,7 @@ INTERVAL = int(os.getenv("REMINDER_SECONDS", "1800"))
 keys = {}
 locks = defaultdict(threading.RLock)
 guard = threading.RLock()
-db = sqlite3.connect(DB, check_same_thread=False, isolation_level=None)
+db = storage.open_db(DB)
 db.execute(
     "CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY, ref TEXT UNIQUE, data TEXT)"
 )
@@ -57,7 +58,7 @@ def rows():
 def save(c):
     with guard:
         db.execute(
-            "insert or replace into chats values(?,?,?)",
+            "INSERT INTO chats(id,ref,data) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
             (c["id"], c["ref"], json.dumps(c, ensure_ascii=False)),
         )
 
@@ -180,6 +181,28 @@ def tick():
             save(c)
 
 
+started_at = time.monotonic()
+workers = {}
+stats = {"requests": 0, "server_errors": 0, "worker_errors": 0}
+metrics_lock = threading.Lock()
+
+
+backup_status = "off"
+
+
+def backup_worker(stop):
+    global backup_status
+    while not stop.is_set():
+        try:
+            backup_status = storage.snapshot(db, DB).name
+        except Exception as exc:
+            backup_status = "failed"
+            with metrics_lock:
+                stats["worker_errors"] += 1
+            print("Snapshot error", type(exc).__name__, flush=True)
+        stop.wait(300 if backup_status == "failed" else 3600)
+
+
 def worker(stop, poll):
     while not stop.is_set():
         try:
@@ -191,13 +214,17 @@ def worker(stop, poll):
             else:
                 tick()
         except Exception as err:
-            print("Worker error", type(err).__name__)
+            with metrics_lock:
+                stats["worker_errors"] += 1
+            print("Worker error", type(err).__name__, flush=True)
         stop.wait(120 if poll else 10)
 
 
 @asynccontextmanager
 async def lifespan(app):
     stop = threading.Event()
+    if isinstance(db, storage.Postgres) and os.getenv("DAILY_SNAPSHOT") == "1":
+        workers["backup"] = threading.Thread(target=backup_worker, args=(stop,), daemon=True)
     keys[digest(KEY)] = KEY
     if not KEY and os.getenv("DEMO", "1") == "1":
         for i, r in enumerate(agent.OPEN):
@@ -215,9 +242,12 @@ async def lifespan(app):
                 "",
             )
     if whatsapp.ready():
-        threading.Thread(target=wa.worker, args=(stop,), daemon=True).start()
+        workers["whatsapp"] = threading.Thread(target=wa.worker, args=(stop,), daemon=True)
     for poll in [True, False] if KEY else [False]:
-        threading.Thread(target=worker, args=(stop, poll), daemon=True).start()
+        workers["poll" if poll else "reminders"] = threading.Thread(
+            target=worker, args=(stop, poll), daemon=True)
+    for thread in workers.values():
+        thread.start()
     yield
     stop.set()
 
@@ -268,11 +298,38 @@ if os.getenv("ENABLE_EVAL") == "1":
         return dict(messages=deliver(id, body.text))
 
 
+@app.middleware("http")
+async def measure(request, call_next):
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        with metrics_lock:
+            stats["requests"] += 1
+            stats["server_errors"] += int(status >= 500)
+
+
+@app.get("/livez")
+def live():
+    return {"status": "ok"}
+
+
 @app.get("/healthz")
 def health():
-    with guard:
-        db.execute("SELECT 1 FROM chats LIMIT 1").fetchone()
-    return {"status": "ok"}
+    try:
+        with guard:
+            db.execute("SELECT 1 FROM chats LIMIT 1").fetchone()
+    except Exception:
+        raise HTTPException(503, "Database unavailable") from None
+    if any(not thread.is_alive() for thread in workers.values()):
+        raise HTTPException(503, "Worker unavailable")
+    return {
+        "status": "ok",
+        "database": "postgres" if isinstance(db, storage.Postgres) else "sqlite",
+        "daily_snapshot": "verified" if backup_status.endswith(".db") else backup_status,
+    }
 
 
 @app.get("/")
@@ -481,10 +538,26 @@ def access(name:str,action:Literal["enable","disable"],user=Depends(admin)):
     if name==user["username"]:
         raise HTTPException(409,"You cannot disable your own account.")
     with guard:
-        if not db.execute("UPDATE staff SET enabled=? WHERE username=?",(action=="enable",name)).rowcount:
+        if not db.execute("UPDATE staff SET enabled=? WHERE username=?",(int(action=="enable"),name)).rowcount:
             raise HTTPException(404)
         revoke(name)
     return {"ok":True}
+
+
+@app.get("/api/system", dependencies=[Depends(admin)])
+def system():
+    result = health()
+    with metrics_lock:
+        result.update(stats)
+    with guard:
+        result["chats"] = db.execute("SELECT count(*) FROM chats").fetchone()[0]
+        result["pending"] = db.execute("SELECT count(*) FROM wa_inbox WHERE state='new'").fetchone()[0]
+        result["uncertain"] = db.execute("SELECT count(*) FROM wa_inbox WHERE state='uncertain'").fetchone()[0]
+    result["snapshot"] = backup_status
+    result["uptime_minutes"] = int((time.monotonic()-started_at)/60)
+    result["workers"] = list(workers)
+    result["imported"] = getattr(db, "imported", 0)
+    return result
 
 
 @app.post("/api/whatsapp/{cid}/pair", dependencies=[Depends(admin)])
