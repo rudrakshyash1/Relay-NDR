@@ -16,8 +16,61 @@
 #error:not(:empty){padding:12px;background:#fff2eb;border-radius:8px;margin:10px auto;max-width:420px}
 .row:hover{background:#edf8f4}
 @media(max-width:600px){header{flex-wrap:wrap;gap:7px}header span{font-size:11px}#search{flex-basis:150px}#grid>*{min-width:0}#stats div:last-child{grid-column:span 2}}
+:root{--bg:#f3f6f8;--card:white;--ink:#142e36;--sub:#536b76;--line:#dfe7eb;--tint:#e0f5ed;--accent:#08785f;--track:#edf2f5}
+:root.dark{color-scheme:dark;--bg:#0d171e;--card:#16252f;--ink:#eff8fa;--sub:#abc0ca;--line:#2c414d;--tint:#154338;--accent:#61e0b7;--track:#253944}
+body,#thread{background:var(--bg);color:var(--ink)}
+section,article,aside,input,select,button,a,.row,.bubble,#login,.card,#stats div{background:var(--card);border-color:var(--line);color:var(--ink)}
+#login p,#login small,.row small,small,.Event,.muted,#stats div{color:var(--sub)}
+#stats b{color:var(--ink)}#stats div:nth-child(3) b{color:var(--accent)}
+.mine,.row:hover,.selected,#notice{background:var(--tint);color:var(--ink)}
+.primary,#take{background:#08785f;color:white;border-color:transparent}
+header{background:#102d36;flex-wrap:wrap}header button,#exit{background:transparent;color:#e2f1f3;border-color:#42616b;font-size:13px}
+#rail{display:none}.desk #rail{display:flex;flex-direction:column;gap:6px;position:fixed;inset:0 auto 0 0;width:208px;background:#102d36;padding:26px 16px;color:white}
+#rail strong{font-size:24px;letter-spacing:-1px;margin:0 10px 36px}
+#rail strong i{background:#91efc6;color:#102d36;border-radius:9px;padding:2px 8px;font-style:normal}
+#rail small{color:#a3bdc6;letter-spacing:2px;font-size:10px;margin:0 12px 8px}
+#rail button{display:flex;align-items:center;gap:12px;color:#c5d8df;background:none;border:0;padding:13px;text-align:left}
+#rail button:hover,#rail [aria-pressed=true]{background:#224950;color:#9ff3d1}
+svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.desk{padding-left:208px}.desk header{padding:12px 4%;font-size:0;gap:10px}.desk header>i,.desk header>strong{display:none}
+.desk header span{font-size:13px;margin:0 auto 0 0}.desk main{width:92%}
+h1{font-size:30px;line-height:1.2;margin:24px 0 20px}
+#stats,#plots{display:grid;gap:14px;background:none;border:none;overflow:visible;margin-bottom:18px}
+#stats{grid-template-columns:repeat(5,minmax(0,1fr))}
+#stats div,.card{border:1px solid var(--line);border-radius:15px;padding:19px;box-shadow:0 2px 5px #102d3605;min-width:0}
+#stats div{font-size:13px;font-weight:500;display:flex;flex-direction:column}
+#stats svg{color:var(--accent);margin-bottom:14px}
+#stats b{font-size:clamp(20px,2vw,31px);letter-spacing:-1px;margin-top:auto;padding-top:4px;overflow-wrap:anywhere}
+#plots{grid-template-columns:1fr 1.12fr}
+h2{font-size:17px;margin:0 0 4px;letter-spacing:-.4px}
+.muted{font-size:13px}
+#mix{display:flex;align-items:center;gap:6%;margin-top:18px}
+#ring{width:43%;max-width:172px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:var(--track)}
+#ring div{background:var(--card);border-radius:50%;width:74%;aspect-ratio:1;display:grid;place-content:center;text-align:center;font-size:12px;color:var(--sub)}
+#ring b{font-size:26px;color:var(--ink)}
+#legend{flex:1}#bars{margin-top:14px;max-height:225px;overflow:auto}
+.chart,.recent{border:0;display:flex;align-items:center;gap:9px;width:100%;text-align:left;font-weight:500;padding:9px 6px;font-size:13px}
+.chart:hover,.recent:hover{background:var(--tint)}
+.chart b,.recent b{margin-left:auto}.chart i{height:10px;width:10px;border-radius:50%}
+#bars button{flex-wrap:wrap;text-transform:capitalize;overflow-wrap:anywhere}
+.track{width:100%;background:var(--track);height:10px;border-radius:6px}
+.track i{display:block;background:#1aa988;border-radius:6px}
+.recent{border-top:1px solid var(--line);border-radius:0;padding:13px 5px;flex-wrap:wrap}
+.recent span:first-child{min-width:26%;font-weight:650}
+#latest{margin-top:12px}
+#grid{grid-template-columns:minmax(290px,36%) minmax(0,1fr)}
+#queue,#panel{min-width:0}#search{flex-basis:135px}
+#notice{font-size:13px}#msg{flex-basis:130px}
+@media(max-width:1100px){#plots,#grid{grid-template-columns:1fr}#stats{grid-template-columns:repeat(3,1fr)}#list{height:26vh}}
+@media(max-width:850px){
+.desk{padding:0}.desk #rail{position:static;width:100%;padding:8px;flex-direction:row;justify-content:center}
+#rail strong,#rail small{display:none}#rail button{font-size:13px;padding:9px;gap:5px}
+.desk main{width:94%}#stats{gap:9px;grid-template-columns:repeat(2,1fr)}#stats div{padding:13px}#stats div:last-child{grid-column:span 2}
+.card{padding:14px}.desk header{gap:5px;padding:8px}header button,#exit{padding:7px;font-size:12px}
+.recent .muted,#rail svg{display:none}#mix{gap:3%}#ring{width:40%}
+}
 </style>
-<header><i>↗</i><strong>Relay</strong> / Delivery recovery <span id="mode"></span><button hidden id="exit">Sign out</button></header>
+<nav id="rail" aria-label="Workspace"><strong><i>↗</i> Relay</strong><small>WORKSPACE</small></nav><header><i>↗</i><strong>Relay</strong> / Delivery recovery <span id="mode"></span><button id="theme"></button><button hidden id="exit">Sign out</button></header>
 <main>
 <form id="login" hidden>
 <small>RELAY / OPERATIONS</small>
@@ -32,8 +85,17 @@
 </form>
 <p id="notice" hidden>Sample metrics and shipments. Try Take over, send a reply, then resume the agent. Leaving the demo clears your changes.</p>
 <div id="error" role="alert"></div>
-<div id="dashboard" hidden><h1>Recovery desk</h1><section id="stats"></section></div>
-<div id="grid">
+<div id="dashboard" hidden><h1 id="heading">Overview</h1>
+<div id="overview">
+<section id="stats"></section>
+<div id="plots">
+<div class="card"><h2>Shipment status</h2><div class="muted">Select a status to open its queue.</div>
+<div id="mix"><div id="ring"><div><b id="total"></b>Shipments</div></div><div id="legend"></div></div></div>
+<div class="card"><h2>Delivery exceptions</h2><div class="muted">Select a reason to inspect affected shipments.</div><div id="bars"></div></div>
+</div>
+<div class="card"><h2>Needs attention</h2><div class="muted">Human handoffs first, then open conversations.</div><div id="latest"></div></div>
+</div></div>
+<button hidden id="clear"></button><div id="grid">
 <aside hidden id="queue"><div class="bar"><input placeholder="Search AWB, brand or reason" id="search"><select id="filter"><option value="">All states</option><option>Open</option><option>Human</option><option>Resolved</option><option>Stopped</option><option>Closed</option></select></div><div id="list"></div></aside>
 <article id="panel" hidden><div class="bar"><b id="title"></b><a target="_blank" rel="noreferrer" id="link">Customer chat ↗</a><button id="take"></button></div>
 <div id="thread"></div><form id="compose"><input required maxlength="1200" id="msg" autocomplete="off"><button id="send" class="primary">Send ↑</button></form></article>
@@ -73,16 +135,96 @@ function practice(path,body){
 async function api(path,body){
  if(demo)return practice(path,body)
  const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Ops-Token':customer?'':sessionStorage.ops||''},body:body?JSON.stringify({text:body}):undefined,cache:'no-store'})
- if(!r.ok){if(r.status===401){sessionStorage.removeItem('ops');$('login').hidden=false;for(const id of ['panel','queue','dashboard','exit'])$(id).hidden=true;$('mode').textContent='';$('error').textContent='Invalid operator token.';throw Error('Invalid operator token.')}throw Error((await r.json()).detail||'Request failed')}
+ if(!r.ok){if(r.status===401){document.body.classList.remove('desk');$('clear').hidden=true;sessionStorage.removeItem('ops');$('login').hidden=false;for(const id of ['panel','queue','dashboard','exit'])$(id).hidden=true;$('mode').textContent='';$('error').textContent='Invalid operator token.';throw Error('Invalid operator token.')}throw Error((await r.json()).detail||'Request failed')}
  return r.json()
 }
+const icons=[
+ 'M3 4h18v13H9l-6 4z M7 9h10M7 13h6',
+ 'M21 11a9 9 0 1 1-6-8M8 11l4 4 9-11',
+ 'M3 19l7-7 4 4 7-10M15 6h6v6',
+ 'M12 3a9 9 0 1 0 .01 0M12 7v5l4 2',
+ 'M3 5h17v14H3zM21 10h-7v4h7z'
+]
+function icon(path){
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true')
+ const shape=document.createElementNS(svg.namespaceURI,'path')
+ shape.setAttribute('d',path);svg.append(shape);return svg
+}
+function theme(dark){
+ document.documentElement.classList.toggle('dark',dark)
+ $('theme').textContent=dark?'☀ Light mode':'☾ Dark mode'
+ try{localStorage.relayTheme=dark?'dark':'light'}catch{}
+}
+let dark=false
+try{dark=localStorage.relayTheme==='dark'}catch{}
+theme(dark)
+$('theme').onclick=()=>theme(!document.documentElement.classList.contains('dark'))
+let page='Overview',reason='',chartKey=''
+function navigate(view,status='',exception='',id=''){
+ page=view;reason=exception;cid=id;last=''
+ $('filter').value=status;$('search').value=''
+ $('msg').value='';$('panel').hidden=true
+ refresh();window.scrollTo(0,0)
+}
+const views=['Overview','Inbox','Handoffs']
+views.forEach((view,i)=>{
+ const b=node('button',view)
+ b.prepend(icon(['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',icons[0],'M12 3a4 4 0 1 0 .01 0M4 21a8 7 0 0 1 16 0'][i]))
+ b.onclick=()=>navigate(view,i===2?'Human':'')
+ $('rail').append(b)
+})
+function charts(metrics){
+ const key=JSON.stringify([metrics,data])
+ if(chartKey===key)return
+ chartKey=key
+ $('stats').replaceChildren(...['Contacted','Resolved','Rescued','Median resolution','Est. cost / rescue'].map((t,i)=>{
+  const box=node('div',t);box.prepend(icon(icons[i]));box.append(node('b',metrics[i]));return box
+ }))
+ $('total').textContent=data.length
+ const colors={Open:'#5086ea',Human:'#e9a33a',Resolved:'#16ad88',Stopped:'#e37783',Closed:'#8999ae'}
+ const reasons=new Map(),segments=[]
+ for(const x of data)reasons.set(x.reason,(reasons.get(x.reason)||0)+1)
+ let offset=0
+ $('legend').replaceChildren()
+ for(const [label,color] of Object.entries(colors)){
+  const n=data.filter(x=>x.state===label).length
+  if(!n)continue
+  const end=offset+n/data.length*100
+  segments.push(color+' '+offset+'% '+end+'%');offset=end
+  const b=node('button',label,'chart'),dot=node('i','')
+  dot.style.background=color;b.prepend(dot);b.append(node('b',n))
+  b.onclick=()=>navigate('Inbox',label);$('legend').append(b)
+ }
+ $('ring').style.background=segments.length?'conic-gradient('+segments.join(',')+')':''
+ $('bars').replaceChildren()
+ if(!data.length)$('bars').textContent='No shipments yet.'
+ for(const [label,n] of [...reasons].sort((a,b)=>b[1]-a[1])){
+  const pct=n/data.length*100
+  const b=node('button',label.toLowerCase().replaceAll('_',' '),'chart')
+  const track=node('span','','track'),fill=node('i','')
+  fill.style.width=pct+'%';track.append(fill)
+  b.append(node('b',n+' · '+Math.round(pct)+'%'),track)
+  b.onclick=()=>navigate('Inbox','',label);$('bars').append(b)
+ }
+ const active=['Human','Open'].flatMap(s=>data.filter(x=>x.state===s)).slice(0,5)
+ $('latest').replaceChildren(...active.map(x=>{
+  const b=node('button','','recent')
+  b.append(node('span',x.brand+' · '+x.awb),node('span',x.reason.toLowerCase().replaceAll('_',' '),'muted'),node('b',x.state,'tag '+x.state),node('span','→'))
+  b.onclick=()=>navigate('Inbox','','',x.id);return b
+ }))
+ if(!active.length)$('latest').textContent='No open conversations.'
+}
 function draw(){
- const items=data.filter(x=>(!$('filter').value||x.state===$('filter').value)&&[x.awb,x.brand,x.reason.replaceAll('_',' ')].join(' ').toLowerCase().includes($('search').value.toLowerCase()))
+ const items=data.filter(x=>(!reason||x.reason===reason)&&(!$('filter').value||x.state===$('filter').value)&&[x.awb,x.brand,x.reason.replaceAll('_',' ')].join(' ').toLowerCase().includes($('search').value.toLowerCase()))
+ if(!items.some(x=>x.id===cid)){
+  cid=items[0]?.id||'';last='';$('panel').hidden=true;$('msg').value=''
+ }
  $('list').replaceChildren(...items.map(x=>{
  let row=node('button',x.brand+' · '+x.awb,'row '+(cid===x.id?'selected':''))
  row.prepend(node('span',x.state,'tag '+x.state))
  row.append(node('small',x.reason.replaceAll('_',' ').toLowerCase()+' · '+x.lang.toUpperCase()))
- row.onclick=()=>{cid=x.id;draw();refresh()};return row
+ row.onclick=()=>{if(cid!==x.id)$('msg').value='';cid=x.id;draw();refresh()};return row
  }))
  if(!items.length)$('list').append(node('div','No matching shipments','bar'))
 }
@@ -94,8 +236,15 @@ async function refresh(){
  $('login').hidden=true;$('dashboard').hidden=$('queue').hidden=false
  $('mode').textContent='● '+d.mode+(demo?' · local':' · live')
  $('exit').hidden=false
- $('stats').replaceChildren(...['Contacted','Resolved','Rescued','Median resolution','Est. cost / rescue'].map((t,i)=>{let box=node('div',t);box.append(node('b',d.metrics[i]));return box}))
- if(!cid)cid=data[0]?.id
+ document.body.classList.add('desk')
+ $('heading').textContent=page
+ $('rail').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',views[i]===page))
+ $('overview').hidden=page!=='Overview'
+ $('grid').hidden=page==='Overview'
+ $('filter').disabled=page==='Handoffs'
+ $('clear').hidden=!reason
+ $('clear').textContent=reason.replaceAll('_',' ')+' ×'
+ if(page==='Overview'){charts(d.metrics);return}
  draw()
  }
  if(!cid)return
@@ -125,19 +274,20 @@ async function refresh(){
 async function act(path,text){
  if(busy||!text.trim())return
  busy=true;$('send').disabled=true;$('error').textContent=''
- try{await api(path,text);$('msg').value=''}catch(e){$('error').textContent=e.message}
+ try{await api(path,text);if(path.endsWith('/take'))$('filter').value='';$('msg').value=''}catch(e){$('error').textContent=e.message}
  finally{busy=false;refresh()}
 }
 $('take').onclick=()=>act('ops/'+cid+'/'+(state==='Human'?'release':'take'),'change')
 $('compose').onsubmit=e=>{e.preventDefault();act(customer?'chat/'+cid:'ops/'+cid+'/reply',$('msg').value)}
 $('preview').onclick=()=>{
- demo=true;data=sampleDesk();cid=data[0].id
+ page='Overview';chartKey='';reason='';demo=true;data=sampleDesk();cid=data[0].id
  $('notice').hidden=false;$('error').textContent='';$('token').value=''
  $('exit').textContent='Exit demo';refresh()
 }
 $('exit').onclick=()=>{sessionStorage.removeItem('ops');location.replace('/')}
 $('login').onsubmit=async e=>{e.preventDefault();$('preview').disabled=true;sessionStorage.ops=$('token').value;$('token').value='';$('error').textContent='';await refresh();$('preview').disabled=false}
-$('filter').onchange=$('search').oninput=draw
+$('filter').onchange=$('search').oninput=()=>{draw();refresh()}
+$('clear').onclick=()=>navigate('Inbox')
 if(customer){document.body.className='customer';$('grid').style.display='block'}
 refresh();setInterval(()=>{if(!demo)refresh()},3500)
 </script></html>
